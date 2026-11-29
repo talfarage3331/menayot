@@ -48,8 +48,10 @@ without also adding a real FX source.
 The quote provider sends **no CORS headers**, so the browser cannot call it.
 The way round that, without any paid service or extra account:
 
-1. `.github/workflows/prices.yml` runs every 10 minutes while US markets are
-   open and calls `scripts/fetch-prices.mjs`.
+1. `.github/workflows/prices.yml` is triggered every 30 minutes while US
+   markets are open and then loops, calling `scripts/fetch-prices.mjs` six
+   times five minutes apart. See "GitHub's scheduler is the weak link" below
+   for why it is built that way.
 2. That script reads `scripts/universe.json`, fetches quotes 20 symbols at a
    time (the upstream limit), and writes `prices.json`.
 3. The workflow **force-pushes that one file to the `data` branch**, replacing
@@ -110,18 +112,42 @@ run's log: the provider silently serves no data for a handful of perfectly
 valid tickers (BK, MMC and K were removed for that reason, and neither the
 batch nor the per-symbol endpoint returns them).
 
-GitHub runs scheduled workflows on a best-effort basis, so prices can be
-10–20 minutes old: the schedule itself may slip, and raw.githubusercontent.com
-caches for 5 minutes on top. `Header` always shows how stale they are; never
-present them as tick-by-tick live.
+### GitHub's scheduler is the weak link — measured, not guessed
 
-The schedule is deliberately not `*/5`. At GitHub's documented 5-minute floor
-no scheduled run fired at all over two hours — runs at the floor are dropped
-first under load. If prices go stale again, check
-`list_workflow_runs` filtered to the `schedule` event before changing anything
-else, and trigger `prices.yml` by hand (`workflow_dispatch`) to refresh now.
-Genuinely frequent updates need a real scheduler, which is the same server
-that would solve push.
+Over the first two days GitHub granted **3 scheduled runs out of roughly 120
+requested**, and two of the three arrived hours outside the configured window.
+That is not delay, it is the platform dropping the great majority of triggers
+for this repository. No cron expression fixes it; `*/5` produced zero runs and
+`*/10` produced three.
+
+So the design stopped relying on trigger frequency. A run no longer fetches
+once and exits: it **fetches and publishes six times at five-minute spacing**,
+about 25 minutes of coverage from a single granted trigger, with a 32-minute
+job ceiling and `cancel-in-progress` so a newer trigger replaces an older
+loop. The ask dropped to every 30 minutes, since requests near the 5-minute
+floor are dropped first. Verified on CI with `passes=2, gap_seconds=40`: both
+passes fetched 284 symbols and published, "published 2 of 2 passes".
+
+A failed pass no longer kills the run; the job fails only if every pass
+failed. `workflow_dispatch` takes `passes` and `gap_seconds` so the loop can
+be tested in a minute instead of half an hour.
+
+If prices go stale again: list `prices.yml` runs filtered to the `schedule`
+event and count them against what the cron asked for before changing
+anything. Trigger it by hand to refresh immediately. Genuinely frequent
+updates need a real scheduler, which is the same server that would solve push.
+
+**The repository's default branch is `claude/bold-brahmagupta-b90zff`, not
+`main`.** GitHub makes the first branch pushed the default, and that branch
+went up before `main` existed. Scheduled workflows run from the default
+branch, which is why every scheduled run reports it. Both branches are kept
+identical by pushing to both, so nothing has run stale — but keep doing that,
+or the schedule will silently execute old code. Only a repository setting can
+change the default, which no API available here can reach.
+
+`raw.githubusercontent.com` also caches for 5 minutes on top of all this.
+`Header` always shows how stale the prices are; never present them as
+tick-by-tick live.
 
 ## How alerts work, and their one real limit
 
@@ -161,7 +187,7 @@ locally.
 ```
 scripts/
   universe.json         Symbols both feeds track
-  fetch-prices.mjs      Runs on CI every 10 minutes, writes prices.json
+  fetch-prices.mjs      Runs on CI in a loop, writes prices.json
   fetch-earnings.mjs    Runs on CI daily, writes earnings.json
 src/
   types.ts              Shared data shapes
