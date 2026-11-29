@@ -149,16 +149,61 @@ change the default, which no API available here can reach.
 `Header` always shows how stale the prices are; never present them as
 tick-by-tick live.
 
-## How alerts work, and their one real limit
+## Push notifications — real ones, with no server and no accounts
+
+A push message is a **signed HTTPS POST** to the browser vendor's push
+service. CI can send that, so there is no server here and nothing to pay for.
+What CI cannot do is *receive* anything from a browser, and that is the one
+link this design cannot automate: a subscription gets from the phone into the
+repository because the user copies it out of the app and pastes it into a
+secret. Everything after that is automatic.
+
+The pieces:
+
+- `src/sw.ts` — the service worker, hand-written (`injectManifest`, not the
+  generated worker) because it has to handle `push` and `notificationclick`.
+  Everything above the push handler is the precaching the generator did.
+- `src/lib/push.ts` — subscribe, unsubscribe, and build the block of text the
+  user pastes. Holds the **VAPID public key**, which is public by design.
+- `src/components/PushSetup.tsx` — the panel: enable, show the code, copy,
+  link to the secrets page.
+- `scripts/send-push.mjs` — runs in CI after every price fetch. Reads
+  `VAPID_PRIVATE_KEY` and `PUSH_REGISTRATIONS`, compares prices to thresholds,
+  sends. **Missing secrets are a no-op, not a failure** — the price pipeline
+  must keep working while push is unconfigured.
+
+Two repository secrets, both pasted by hand, neither an account:
+
+| Secret | What it is |
+| --- | --- |
+| `VAPID_PRIVATE_KEY` | The signing key. Pairs with the public key in `push.ts` — **regenerate both together or nothing works.** |
+| `PUSH_REGISTRATIONS` | JSON array of `{device, subscription, alerts}` straight from the app. |
+
+De-duplication works like the in-app alerts: a crossing fires once, the side
+is remembered in `push-state.json` on the `data` branch, and it only clears
+when the price comes back inside the band. A `404` or `410` from the push
+service means the browser discarded that subscription and the user has to
+register again.
+
+Verified end to end against a local HTTPS stand-in for the push service:
+VAPID header present, `aes128gcm` payload, one notification per crossing,
+none on repeat passes, a fresh one after the price returns and crosses again,
+and clean no-ops for missing or malformed secrets.
+
+**This scales to the owner and anyone who pastes their own code — not to
+strangers he shares the link with**, because their browsers have no way to
+deposit a subscription anywhere. That still needs a server.
+
+## How in-app alerts work, and their one real limit
 
 `src/lib/alerts.ts` compares each holding's price against its `alertLow` and
 `alertHigh`. An alert fires on the **transition** into a breach: the side is
 remembered in localStorage and only clears when the price returns inside the
 band, so one crossing notifies once rather than on every refresh.
 
-**Alerts only fire while the app is running.** Notifying a phone whose app is
-fully closed needs Web Push, which needs a server holding push subscriptions
-and VAPID keys. There is no such server. Do not claim otherwise in the UI.
+**These in-app alerts only fire while the app is running.** Reaching a closed
+phone is what the push pipeline above is for, and it only works once its two
+secrets are set. Until then, do not claim otherwise in the UI.
 
 On iOS, notifications do not exist at all until the app is added to the home
 screen (iOS 16.4+), and permission must be requested from a tap.
@@ -189,6 +234,7 @@ scripts/
   universe.json         Symbols both feeds track
   fetch-prices.mjs      Runs on CI in a loop, writes prices.json
   fetch-earnings.mjs    Runs on CI daily, writes earnings.json
+  send-push.mjs         Runs on CI after each fetch, sends price alerts
 src/
   types.ts              Shared data shapes
   lib/
@@ -201,6 +247,7 @@ src/
     notify.ts           Notification permission and display
     backup.ts           Export and restore the portfolio as a JSON file
     persistence.ts      Persistent-storage request and backup staleness
+    push.ts             Subscribe, unsubscribe, build the paste-in code
   hooks/
     usePortfolio.ts     Owns holdings and every action on them
     useQuotes.ts        Keeps the price feed current (timer + on refocus)
@@ -209,6 +256,7 @@ src/
   components/           One component per file, presentational
   App.tsx               Composition and the edit sheet's open state
   main.tsx              Mounts App inside ErrorBoundary
+  sw.ts                 Service worker: precache plus the push handlers
 ```
 
 `lib/` is pure and trivially testable, `hooks/` own state and side effects,
@@ -302,19 +350,17 @@ provider; CI does not.
 0. **Feed the earnings calendar.** The UI is built and waiting; nothing
    produces the file. See "The earnings calendar" above for what was tried and
    the two routes left.
-1. **Push when the app is closed, and per-user storage.** Both need the same
-   thing: a server. Push needs somewhere to hold subscriptions and VAPID keys
-   plus a job that posts to the push endpoints; sync needs somewhere to hold
-   each portfolio. GitHub Actions can do the sending — Web Push is just a
-   signed HTTPS POST — but there is nowhere safe to keep subscriptions,
-   because a browser cannot write to GitHub without an exposed token and the
-   repo is public. Cloudflare Workers on the free plan closes both (cron down
-   to a minute, free KV or D1, no credit card).
+1. **Push for people who are not the owner, and per-user storage.** Push
+   itself is built and works (see above) for anyone willing to paste their own
+   code into the repository secret. Strangers who open a shared link cannot:
+   a browser has no way to deposit its subscription anywhere free and
+   account-less. Same for syncing a portfolio between devices.
 
-   **The owner was asked and chose to stay without a server for now.** When it
-   is revisited, he picked the identity model already: a random **sync code**,
-   no email and no password — generated per device, typed on a second device
-   to pull the same portfolio. Do not build sign-up forms.
+   Both need a server. Cloudflare Workers on the free plan closes both (cron
+   down to a minute, free KV or D1, no credit card). **The owner was asked and
+   chose to stay without one for now**, and picked the identity model for when
+   it is revisited: a random **sync code**, no email and no password. Do not
+   build sign-up forms.
 2. **Price history and a chart** of portfolio value over time. Would need the
    price Action to append to a history file rather than replace it.
 3. **Dividends and fees** in the profit calculation.

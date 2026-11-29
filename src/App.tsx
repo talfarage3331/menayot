@@ -14,7 +14,7 @@ import { HoldingDetail } from './components/HoldingDetail'
 import { HoldingForm } from './components/HoldingForm'
 import { EmptyState } from './components/EmptyState'
 import { InstallHint } from './components/InstallHint'
-import { NotificationSetup } from './components/NotificationSetup'
+import { PushSetup } from './components/PushSetup'
 import { AlertBanner } from './components/AlertBanner'
 import { BackupPanel } from './components/BackupPanel'
 
@@ -117,7 +117,7 @@ export default function App() {
 
               {owned.length > 0 && <Allocation stats={stats} />}
 
-              <NotificationSetup />
+              <PushSetup holdings={portfolio.holdings} repo="talfarage3331/menayot" />
               <BackupPanel
                 holdings={portfolio.holdings}
                 onRestore={portfolio.replaceHoldings}

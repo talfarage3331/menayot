@@ -50,6 +50,10 @@ jobs:
       - name: Fetch and publish prices across the window
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # Push is optional. Absent secrets make the sender a no-op and the
+          # price half of the pipeline carries on untouched.
+          VAPID_PRIVATE_KEY: ${{ secrets.VAPID_PRIVATE_KEY }}
+          PUSH_REGISTRATIONS: ${{ secrets.PUSH_REGISTRATIONS }}
           # Six passes five minutes apart: about 25 minutes of coverage from
           # one trigger, which is the whole point given how rarely triggers
           # arrive. Each pass does real work — it fetches 284 quotes and
@@ -62,11 +66,9 @@ jobs:
           remote="https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
           work="$RUNNER_TEMP/data"
 
-          publish() {
-            # The data branch carries the generated feeds and no history worth
-            # keeping, so each pass rewrites it. Its current contents are
-            # fetched first and put back, so this does not wipe earnings.json,
-            # which a separate workflow writes to the same branch.
+          # Brings the data branch down into $work so its current contents,
+          # including the push state and earnings.json, survive the rewrite.
+          checkout_data() {
             rm -rf "$work"
             mkdir -p "$work"
             cd "$work"
@@ -79,11 +81,20 @@ jobs:
               git checkout -q FETCH_HEAD -- . || true
             fi
 
+            cd "$GITHUB_WORKSPACE"
+          }
+
+          # The data branch carries the generated feeds and no history worth
+          # keeping, so each pass rewrites it rather than adding a commit.
+          publish() {
+            cd "$work"
             cp "$RUNNER_TEMP/prices.json" prices.json
+            if [ -f "$RUNNER_TEMP/push-state.json" ]; then
+              cp "$RUNNER_TEMP/push-state.json" push-state.json
+            fi
             git add -A
             git commit -q -m "prices: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
             git push -q --force "$remote" HEAD:refs/heads/data
-
             cd "$GITHUB_WORKSPACE"
           }
 
@@ -92,6 +103,16 @@ jobs:
             echo "::group::pass $pass of $PASSES"
 
             if node scripts/fetch-prices.mjs "$RUNNER_TEMP/prices.json"; then
+              checkout_data
+
+              # Alerts are checked against the prices just fetched, and the
+              # record of which thresholds are already breached rides along on
+              # the same branch so a crossing notifies once, not every pass.
+              node scripts/send-push.mjs \
+                "$RUNNER_TEMP/prices.json" \
+                "$work/push-state.json" \
+                "$RUNNER_TEMP/push-state.json" || true
+
               if publish; then
                 succeeded=$((succeeded + 1))
                 echo "published pass $pass"
