@@ -33,12 +33,25 @@ const KEY_PRICES = 'prices'
 const SUB_PREFIX = 'sub:'
 const STATE_PREFIX = 'state:'
 const PORTFOLIO_PREFIX = 'portfolio:'
+const KEY_LOG = 'sendlog'
+
+/** How many recent sends to keep, so the scheduler's work is observable. */
+const LOG_SIZE = 20
 
 /** A sync code is kept to this shape so a typo cannot address someone else. */
 const SYNC_CODE = /^[A-Z0-9]{8,32}$/
 
-/** Past this, a request for prices also kicks a background refresh. */
-const STALE_AFTER_MINUTES = 5
+/**
+ * Freshness bounds for a request that asks for prices.
+ *
+ * Reads from KV can lag its writes by up to a minute, so the scheduler alone
+ * does not bound what a user actually sees. Past the first threshold the
+ * answer is served and a refresh runs behind it; past the second the request
+ * waits for a fetch, which takes about half a second. Together they put a
+ * hard ceiling on staleness instead of hoping the schedule was on time.
+ */
+const REFRESH_BEHIND_MINUTES = 1.5
+const REFRESH_BEFORE_ANSWERING_MINUTES = 4
 
 type Alert = { symbol: string; low: number | null; high: number | null }
 type Registration = {
@@ -61,7 +74,7 @@ export default {
   },
 
   async scheduled(_event: ScheduledEvent, env: Env, ctx: ExecutionContext): Promise<void> {
-    ctx.waitUntil(runCycle(env))
+    ctx.waitUntil(runCycle(env, false, 'cron'))
   },
 } satisfies ExportedHandler<Env>
 
@@ -90,11 +103,12 @@ async function route(
     // the snapshot is merely stale, serve it and refresh behind the request
     // so nobody waits. This means a missed cron costs freshness, not
     // service.
-    if (!snapshot) {
-      snapshot = await refreshPrices(env)
+    if (!snapshot || ageMinutes(snapshot.updatedAt) > REFRESH_BEFORE_ANSWERING_MINUTES) {
+      const fresh = await refreshPrices(env)
+      if (fresh) snapshot = fresh
       if (!snapshot) return Response.json({ error: 'no prices yet' }, { status: 503 })
-    } else if (ageMinutes(snapshot.updatedAt) > STALE_AFTER_MINUTES) {
-      ctx.waitUntil(runCycle(env))
+    } else if (ageMinutes(snapshot.updatedAt) > REFRESH_BEHIND_MINUTES) {
+      ctx.waitUntil(runCycle(env, false, 'request'))
     }
 
     return Response.json(snapshot, {
@@ -151,6 +165,15 @@ async function route(
       url: APP_URL,
     })
     return Response.json({ ok: response.ok, status: response.status })
+  }
+
+  // Recent sends, so what the scheduler did can be seen without triggering a
+  // cycle — the only way to measure real end-to-end latency.
+  if (path === '/v1/admin/log' && request.method === 'GET') {
+    if (!env.ADMIN_TOKEN || request.headers.get('x-admin-token') !== env.ADMIN_TOKEN) {
+      return Response.json({ error: 'not found' }, { status: 404 })
+    }
+    return Response.json({ sends: await readLog(env) })
   }
 
   // Runs a full cycle on demand and says exactly what it decided for every
@@ -223,7 +246,11 @@ export type CycleReport = {
  * already on lives in KV, so a crossing notifies once and only clears when
  * the price comes back inside the band.
  */
-async function runCycle(env: Env, dryRun = false): Promise<CycleReport> {
+async function runCycle(
+  env: Env,
+  dryRun = false,
+  trigger: 'cron' | 'request' | 'admin' = 'admin',
+): Promise<CycleReport> {
   const snapshot = await refreshPrices(env)
   const listed = await env.STORE.list({ prefix: SUB_PREFIX })
 
@@ -298,6 +325,15 @@ async function runCycle(env: Env, dryRun = false): Promise<CycleReport> {
         action: 'sent',
         status: response.status,
       })
+      await appendLog(env, {
+        at: new Date().toISOString(),
+        device: registration.device,
+        symbol: alert.symbol,
+        side,
+        price: quote.price,
+        status: response.status,
+        trigger,
+      })
 
       // The browser threw this subscription away; stop writing to it.
       if (response.status === 404 || response.status === 410) {
@@ -363,6 +399,32 @@ async function push(
 async function readPrices(env: Env): Promise<PriceSnapshot | null> {
   const stored = await env.STORE.get(KEY_PRICES)
   return stored ? (JSON.parse(stored) as PriceSnapshot) : null
+}
+
+type SendRecord = {
+  at: string
+  device: string
+  symbol: string
+  side: 'low' | 'high'
+  price: number
+  status: number
+  trigger: string
+}
+
+async function readLog(env: Env): Promise<SendRecord[]> {
+  const stored = await env.STORE.get(KEY_LOG)
+  try {
+    const parsed = stored ? (JSON.parse(stored) as SendRecord[]) : []
+    return Array.isArray(parsed) ? parsed : []
+  } catch {
+    return []
+  }
+}
+
+async function appendLog(env: Env, record: SendRecord): Promise<void> {
+  const log = await readLog(env)
+  log.unshift(record)
+  await env.STORE.put(KEY_LOG, JSON.stringify(log.slice(0, LOG_SIZE)))
 }
 
 /** Endpoints are long and secret-ish, so they are hashed into the key. */

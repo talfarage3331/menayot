@@ -59,6 +59,7 @@ a placeholder — never a real value. Account id `0bc8a25e796ce9a0b3f639d154d498
 | `POST /v1/test-push` | One notification now, so a user can prove it works. |
 | `GET/PUT /v1/portfolio/:code` | Sync by random code. |
 | `POST /v1/admin/run` | Runs a full cycle now and reports every decision. |
+| `GET /v1/admin/log` | The last 20 sends, with timestamps and trigger. |
 | `GET /health` | Snapshot age, device count, whether push is configured. |
 
 Storage is the `STORE` KV namespace (`8d0d47fc95054308be64b56c60fa8698`):
@@ -88,10 +89,29 @@ That pipeline is deleted; do not resurrect it, and do not run a second sender
 anywhere, or every alert arrives twice.
 
 Cron is `*/2 13-22 * * 1-5` — every two minutes while US markets are open.
-On top of that, a request for prices that finds the snapshot more than five
-minutes old serves it and refreshes behind the request, so a missed schedule
-costs freshness and never service. Verified: a three-hour-old snapshot was
-current again within seconds of one page load.
+**Cloudflare honours it**: with the schedule temporarily set to every minute,
+three unattended refreshes were observed by polling `/health`, which never
+triggers a refresh itself.
+
+**KV reads lag its writes by up to a minute.** The scheduler alone therefore
+does not bound what a user sees, which is why a request for prices refreshes
+behind the answer past 1.5 minutes and waits for a fetch past 4. A fetch takes
+about half a second, so the ceiling is cheap. Do not remove the blocking
+branch and rely on the schedule.
+
+### How long an alert actually takes — measured
+
+`GET /v1/admin/log` exists so this can be answered with a number instead of a
+guess: it is read-only, so polling it cannot cause the thing being measured.
+
+A threshold set while already crossed became a sent push in **48 seconds**
+with a one-minute cron, and in **7 seconds** with a two-minute cron that
+happened to tick straight away. Both sends recorded `trigger: cron`, so the
+scheduler did the work.
+
+The honest bound: a crossing is caught **within one cron interval**, so at
+most about two minutes, plus however old the price snapshot was — at most
+four. Typically it is one to two minutes end to end.
 
 ### Sync
 
