@@ -2,22 +2,35 @@ name: Update prices
 
 on:
   schedule:
-    # Every 10 minutes while US markets are open, covering both EST and EDT
+    # Every half hour while US markets are open, covering both EST and EDT
     # plus a little pre- and after-hours.
     #
-    # Deliberately not '*/5', even though 5 minutes is GitHub's documented
-    # floor: runs at the floor are the first to be dropped when the platform
-    # is busy, and in practice none fired at all. The offset minutes keep it
-    # away from the top-of-the-hour rush, when scheduled workflows queue up.
-    # GitHub still runs these on a best-effort basis — never present the
-    # prices as tick-by-tick live.
-    - cron: '4,14,24,34,44,54 13-22 * * 1-5'
+    # GitHub honours very few of these. Over the first two days it granted 3
+    # scheduled runs out of roughly 120 requested, and two of those arrived
+    # hours outside the window — so the schedule is best read as "a few times
+    # a day, whenever GitHub feels like it" rather than a promise.
+    #
+    # Asking less often is deliberate. Requests at or near the 5-minute floor
+    # are dropped first; a half-hourly ask stands a better chance of being
+    # served, and each run now covers a window of its own (see below) so a
+    # granted trigger is worth far more than a single snapshot.
+    - cron: '7,37 13-22 * * 1-5'
   workflow_dispatch:
+    inputs:
+      passes:
+        description: 'How many fetch-and-publish passes to make (small values are for testing)'
+        required: false
+        default: '6'
+      gap_seconds:
+        description: 'Seconds between passes'
+        required: false
+        default: '300'
 
 permissions:
   contents: write
 
-# A late run must never overwrite a newer one's prices.
+# A newer run should replace an older one still looping, so the freshest
+# trigger always wins.
 concurrency:
   group: prices
   cancel-in-progress: true
@@ -25,6 +38,8 @@ concurrency:
 jobs:
   prices:
     runs-on: ubuntu-latest
+    # Hard ceiling. The loop below stops well before this on its own.
+    timeout-minutes: 32
     steps:
       - uses: actions/checkout@v5
 
@@ -32,37 +47,74 @@ jobs:
         with:
           node-version: 22
 
-      - name: Fetch quotes
-        run: node scripts/fetch-prices.mjs "$RUNNER_TEMP/prices.json"
-
-      - name: Publish to the data branch
+      - name: Fetch and publish prices across the window
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # Six passes five minutes apart: about 25 minutes of coverage from
+          # one trigger, which is the whole point given how rarely triggers
+          # arrive. Each pass does real work — it fetches 284 quotes and
+          # publishes them — rather than idling.
+          PASSES: ${{ inputs.passes || '6' }}
+          GAP_SECONDS: ${{ inputs.gap_seconds || '300' }}
         run: |
-          set -euo pipefail
-
-          # The data branch carries the generated feeds and no history worth
-          # keeping, so each run rewrites it rather than adding a commit every
-          # ten minutes. Its current contents are fetched first and put back,
-          # so this does not wipe earnings.json, which a separate daily
-          # workflow writes to the same branch.
-          work="$RUNNER_TEMP/data"
-          rm -rf "$work"
-          mkdir -p "$work"
-          cd "$work"
-
-          git init -q
-          git config user.name 'github-actions[bot]'
-          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          set -uo pipefail
 
           remote="https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          work="$RUNNER_TEMP/data"
 
-          if git fetch -q --depth 1 "$remote" data 2>/dev/null; then
-            git checkout -q FETCH_HEAD -- . || true
+          publish() {
+            # The data branch carries the generated feeds and no history worth
+            # keeping, so each pass rewrites it. Its current contents are
+            # fetched first and put back, so this does not wipe earnings.json,
+            # which a separate workflow writes to the same branch.
+            rm -rf "$work"
+            mkdir -p "$work"
+            cd "$work"
+
+            git init -q
+            git config user.name 'github-actions[bot]'
+            git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+
+            if git fetch -q --depth 1 "$remote" data 2>/dev/null; then
+              git checkout -q FETCH_HEAD -- . || true
+            fi
+
+            cp "$RUNNER_TEMP/prices.json" prices.json
+            git add -A
+            git commit -q -m "prices: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+            git push -q --force "$remote" HEAD:refs/heads/data
+
+            cd "$GITHUB_WORKSPACE"
+          }
+
+          succeeded=0
+          for pass in $(seq 1 "$PASSES"); do
+            echo "::group::pass $pass of $PASSES"
+
+            if node scripts/fetch-prices.mjs "$RUNNER_TEMP/prices.json"; then
+              if publish; then
+                succeeded=$((succeeded + 1))
+                echo "published pass $pass"
+              else
+                echo "publish failed on pass $pass"
+              fi
+            else
+              echo "fetch failed on pass $pass"
+            fi
+
+            echo "::endgroup::"
+
+            # No point sleeping after the final pass.
+            if [ "$pass" -lt "$PASSES" ]; then
+              sleep "$GAP_SECONDS"
+            fi
+          done
+
+          echo "published $succeeded of $PASSES passes"
+
+          # A run where every pass failed is a broken run and should be loud.
+          # One or two failures are just the upstream being flaky.
+          if [ "$succeeded" -eq 0 ]; then
+            echo "::error::no pass succeeded"
+            exit 1
           fi
-
-          cp "$RUNNER_TEMP/prices.json" prices.json
-          git add -A
-          git commit -q -m "prices: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
-
-          git push -q --force "$remote" HEAD:refs/heads/data
