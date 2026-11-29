@@ -207,11 +207,30 @@ async function route(
       return Response.json({ error: 'not found' }, { status: 404 })
     }
     if (url.searchParams.get('earnings') === '1') {
-      const feed = await refreshEarnings(env)
-      return Response.json({
-        earnings: feed ? { count: feed.count, updatedAt: feed.updatedAt } : null,
-        configured: Boolean(env.ALPHAVANTAGE_KEY),
-      })
+      // Returns the reason on failure: a silent null is useless when the
+      // question is whether a new key works.
+      if (!env.ALPHAVANTAGE_KEY) {
+        return Response.json({ configured: false, error: 'no key set' })
+      }
+      try {
+        const outcome = await fetchEarnings(
+          env.ALPHAVANTAGE_KEY,
+          universe.symbols,
+          await watchedSymbols(env),
+        )
+        if (outcome.feed) await env.STORE.put(KEY_EARNINGS, JSON.stringify(outcome.feed))
+        return Response.json({
+          configured: true,
+          note: outcome.note,
+          requestsUsed: outcome.requestsUsed,
+          earnings: outcome.feed
+            ? { count: outcome.feed.count, updatedAt: outcome.feed.updatedAt }
+            : null,
+          sample: outcome.feed ? Object.entries(outcome.feed.earnings).slice(0, 5) : [],
+        })
+      } catch (error) {
+        return Response.json({ configured: true, earnings: null, error: String(error) })
+      }
     }
     const dryRun = url.searchParams.get('dry') === '1'
     return Response.json(await runCycle(env, dryRun))
@@ -400,19 +419,56 @@ async function refreshEarnings(env: Env): Promise<EarningsFeed | null> {
   }
 
   try {
-    const feed = await fetchEarnings(env.ALPHAVANTAGE_KEY, universe.symbols)
-    if (!feed) {
-      console.error('earnings source returned no tracked symbols; keeping the previous calendar')
+    const outcome = await fetchEarnings(
+      env.ALPHAVANTAGE_KEY,
+      universe.symbols,
+      await watchedSymbols(env),
+    )
+    if (!outcome.feed) {
+      console.error(`earnings not updated: ${outcome.note}`)
       return null
     }
-    await env.STORE.put(KEY_EARNINGS, JSON.stringify(feed))
-    console.error(`earnings: ${feed.count} tracked symbols report in the next 90 days`)
-    return feed
+    await env.STORE.put(KEY_EARNINGS, JSON.stringify(outcome.feed))
+    console.error(`earnings: ${outcome.note}`)
+    return outcome.feed
   } catch (error) {
     // A calendar that fails to refresh must never take prices or alerts down.
     console.error('earnings refresh failed:', String(error))
     return null
   }
+}
+
+/**
+ * Symbols someone is actually following — from push alerts and from synced
+ * portfolios. The earnings budget is small, so it is spent on these first.
+ */
+async function watchedSymbols(env: Env): Promise<string[]> {
+  const symbols = new Set<string>()
+
+  const subs = await env.STORE.list({ prefix: SUB_PREFIX })
+  for (const key of subs.keys) {
+    const stored = await env.STORE.get(key.name)
+    if (!stored) continue
+    for (const alert of (JSON.parse(stored) as Registration).alerts ?? []) {
+      if (alert.symbol) symbols.add(alert.symbol)
+    }
+  }
+
+  const portfolios = await env.STORE.list({ prefix: PORTFOLIO_PREFIX })
+  for (const key of portfolios.keys) {
+    const stored = await env.STORE.get(key.name)
+    if (!stored) continue
+    try {
+      const holdings = (JSON.parse(stored) as { holdings?: Array<{ symbol?: string }> }).holdings
+      for (const holding of holdings ?? []) {
+        if (holding.symbol) symbols.add(holding.symbol)
+      }
+    } catch {
+      // A malformed portfolio is not worth failing the calendar over.
+    }
+  }
+
+  return [...symbols]
 }
 
 /** Fetches and stores a snapshot. Returns null when the fetch was too thin. */

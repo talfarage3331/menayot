@@ -31,40 +31,152 @@ export type EarningsFeed = {
 }
 
 /**
- * Fetches the calendar and keeps the soonest upcoming report for each tracked
- * symbol. Returns null when there is no key, or when the response is not a
- * calendar — this provider answers 200 with a JSON error note when it is rate
- * limited, which a naive parse would turn into an empty calendar.
+ * The free allowance is 25 requests a day, so the budget is spent carefully:
+ * one request for the whole market first, and only if that comes back empty
+ * a handful of per-symbol requests for the stocks someone actually watches.
+ */
+const PER_SYMBOL_BUDGET = 15
+/** The source refuses a second request inside the same second. */
+const GAP_MS = 1300
+
+export type FetchOutcome = {
+  feed: EarningsFeed | null
+  /** Plain-language reason when nothing came back, for the log. */
+  note: string
+  requestsUsed: number
+}
+
+/**
+ * Fetches the calendar and keeps the soonest upcoming report for each symbol.
+ *
+ * `priority` are the symbols someone has an alert or a holding on; they are
+ * the ones worth spending per-symbol requests on when the cheap whole-market
+ * call yields nothing.
  */
 export async function fetchEarnings(
   apiKey: string,
   symbols: string[],
-): Promise<EarningsFeed | null> {
-  const url =
-    `${ENDPOINT}?function=EARNINGS_CALENDAR&horizon=3month&apikey=${encodeURIComponent(apiKey)}`
+  priority: string[] = [],
+): Promise<FetchOutcome> {
+  const tracked = new Set(symbols)
+  let requestsUsed = 0
 
-  const response = await fetch(url, {
+  const wholeMarket = await request(apiKey, { horizon: '3month' })
+  requestsUsed += 1
+
+  // A used-up allowance means nothing more will work today, so stop. Any
+  // other refusal — an empty object, this endpoint being off the plan — is
+  // specific to the whole-market call, and the per-symbol fallback below is
+  // still worth trying.
+  if (wholeMarket.exhausted) {
+    return { feed: null, note: wholeMarket.refusal as string, requestsUsed }
+  }
+
+  let earnings = wholeMarket.refusal ? {} : parseCalendar(wholeMarket.text, tracked)
+  const wholeMarketNote = wholeMarket.refusal
+
+  // Falling back to a few named symbols still answers the question for the
+  // stocks that someone actually follows.
+  if (Object.keys(earnings).length === 0) {
+    const wanted = priority.filter((symbol) => tracked.has(symbol)).slice(0, PER_SYMBOL_BUDGET)
+    if (wanted.length === 0) {
+      return {
+        feed: null,
+        note:
+          (wholeMarketNote ?? 'the whole-market calendar was empty') +
+          ', and nobody is following a symbol to ask about individually',
+        requestsUsed,
+      }
+    }
+
+    for (const symbol of wanted) {
+      await sleep(GAP_MS)
+      const one = await request(apiKey, { symbol, horizon: '3month' })
+      requestsUsed += 1
+
+      // One symbol being unavailable should not discard the ones already
+      // gathered; a used-up allowance should stop the loop.
+      if (one.exhausted) break
+      if (one.refusal) continue
+      Object.assign(earnings, parseCalendar(one.text, tracked))
+    }
+  }
+
+  const count = Object.keys(earnings).length
+  if (count === 0) {
+    return {
+      feed: null,
+      note: wholeMarketNote ?? 'the source answered but listed no upcoming reports',
+      requestsUsed,
+    }
+  }
+
+  return {
+    feed: { updatedAt: new Date().toISOString(), daysAhead: 90, count, earnings },
+    note: `${count} symbols, ${requestsUsed} request(s)`,
+    requestsUsed,
+  }
+}
+
+/**
+ * One call. Refusals arrive as JSON with a 200 — a rate limit, a bad key, or
+ * an endpoint off this plan — so they are detected by shape, not by status,
+ * and returned rather than thrown so the caller can say which it was.
+ */
+async function request(
+  apiKey: string,
+  params: Record<string, string>,
+): Promise<{ text: string; refusal?: string; exhausted?: boolean }> {
+  const query = new URLSearchParams({
+    function: 'EARNINGS_CALENDAR',
+    apikey: apiKey,
+    ...params,
+  })
+
+  const response = await fetch(`${ENDPOINT}?${query}`, {
     headers: { 'user-agent': 'menayot-app (+https://github.com/talfarage3331/menayot)' },
     signal: AbortSignal.timeout(TIMEOUT_MS),
   })
-  if (!response.ok) throw new Error(`earnings source returned ${response.status}`)
+  if (!response.ok) return { text: '', refusal: `HTTP ${response.status}` }
 
   const text = await response.text()
+  const trimmed = text.trimStart()
 
-  // Rate limits and bad keys come back as JSON with a 200, not as an error.
-  if (text.trimStart().startsWith('{')) {
-    throw new Error(`earnings source refused: ${text.slice(0, 160)}`)
+  if (trimmed.startsWith('{')) {
+    const body = trimmed.slice(0, 200)
+    if (/rate limit|25 requests/i.test(body)) {
+      return {
+        text,
+        refusal: 'the daily free allowance is used up; it resets tomorrow',
+        exhausted: true,
+      }
+    }
+    if (trimmed === '{}' || trimmed === '{}\n') {
+      return { text, refusal: 'the source returned an empty object, which usually means this endpoint is not on the free plan' }
+    }
+    return { text, refusal: `the source refused: ${body}` }
   }
 
-  const earnings = parseCalendar(text, new Set(symbols))
-  if (Object.keys(earnings).length === 0) return null
-
-  return {
-    updatedAt: new Date().toISOString(),
-    daysAhead: 90,
-    count: Object.keys(earnings).length,
-    earnings,
+  // The source sometimes renders its refusal message through the CSV
+  // formatter, which spells it one character per cell:
+  //   symbol,name,reportDate,...
+  //   I,n,f,o,r,m,a,t,i,o,n
+  // That is not a calendar, and a naive parse turns it into silence.
+  const second = text.split(/\r?\n/)[1] ?? ''
+  if (/^(?:.,){4}/.test(second) && second.replace(/,/g, '').length < 60) {
+    const spelled = second.replace(/,/g, '')
+    return {
+      text,
+      refusal: `the source answered with a message, not a calendar: ${spelled}`,
+      exhausted: /information|rate limit|premium/i.test(spelled),
+    }
   }
+
+  return { text }
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms))
 }
 
 /**

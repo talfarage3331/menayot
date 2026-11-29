@@ -136,9 +136,29 @@ alike, so do not go looking again:
 | ntfy, tried as a relay | 429 intermittently |
 | **Alpha Vantage** | **200** |
 
-One request returns the whole market's calendar for three months, so even a
-small daily allowance is ample: the cron is daily and the app caches for half
-an hour.
+**The free allowance is 25 requests a day**, and it is shared across every
+function on the key. Diagnostic probing burns it fast, so probe sparingly: a
+used-up allowance and a gated endpoint look almost identical from the outside.
+
+The whole-market call (`EARNINGS_CALENDAR` with `horizon=3month` and no
+`symbol`) answers `{}` — two bytes. Whether that is the free plan refusing
+the endpoint or something else is **not settled**; the first time it was seen
+the daily allowance was already spent, so the two causes could not be told
+apart. `fetchEarnings` therefore no longer gives up there: it falls back to
+per-symbol requests for the symbols people actually follow
+(`watchedSymbols`), up to 15, spaced 1.3s apart.
+
+Refusals are detected by shape, three ways, because none of them arrive as an
+error status:
+
+- JSON body with a 200 — the usual rate-limit or bad-key message.
+- The literal `{}` — specific to the whole-market call.
+- A CSV body whose second row spells a word one character per cell
+  (`I,n,f,o,r,m,a,t,i,o,n`) — the refusal message run through the CSV
+  formatter. A naive parse turns this into an empty calendar, silently.
+
+Only a used-up allowance stops the run; any other refusal lets the remaining
+symbols be tried.
 
 The response is CSV and company names contain commas, so quoted fields are
 respected. Rate limits and bad keys come back as **JSON with a 200**, not as
@@ -351,9 +371,16 @@ provider; CI does not.
 
 ## Known gaps, in rough priority order
 
-0. **Set `ALPHAVANTAGE_KEY`** and the earnings calendar starts working. The
-   fetching, parsing, storage, schedule and UI are all in place and the parser
-   is tested; only the key is missing.
+0. **The earnings calendar is wired and keyed but has not yet produced a
+   calendar.** The key is set; the code, parsing, storage, schedule and UI are
+   in place and tested. What is unknown is whether this key's plan serves
+   `EARNINGS_CALENDAR` at all, because the daily 25-request allowance was
+   spent on diagnostics the same day it was set. The daily cron retries by
+   itself with a fresh allowance; check `GET /v1/earnings` and the `note` from
+   `POST /v1/admin/run?earnings=1` — and **do not spend more than a request or
+   two probing**, or the answer is unobtainable for another day. Until it
+   answers, the earnings parts of the app stay hidden, which is the honest
+   display.
 1. **Nothing else blocking.** Prices, alerts, push and sync are live and
    verified end to end against the Worker and real prices.
 
