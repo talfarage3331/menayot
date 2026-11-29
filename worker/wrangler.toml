@@ -7,7 +7,7 @@ compatibility_date = "2026-11-01"
 # Every two minutes while US markets are open, covering EST and EDT plus a
 # little either side. Cloudflare honours this, unlike the scheduler this
 # replaces. Outside these hours prices do not move, so nothing runs.
-crons = ["*/2 13-22 * * 1-5"]
+crons = ["*/2 13-22 * * 1-5", "23 10 * * *"]
 
 [[kv_namespaces]]
 binding = "STORE"

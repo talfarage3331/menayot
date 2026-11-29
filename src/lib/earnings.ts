@@ -1,11 +1,11 @@
 import type { EarningsEntry, EarningsFeed } from '../types'
 
 /**
- * The published earnings calendar, built once a day by a workflow and served
- * from the same branch as the prices.
+ * The earnings calendar, refreshed once a day by the Worker and served from
+ * the same place as the prices. A 404 means no calendar has been fetched yet,
+ * which the caller treats as "hide the earnings parts" rather than an error.
  */
-const FEED_URL =
-  'https://raw.githubusercontent.com/talfarage3331/menayot/data/earnings.json'
+const FEED_URL = 'https://menayot.talfarage3331.workers.dev/v1/earnings'
 
 const TIMEOUT_MS = 15_000
 

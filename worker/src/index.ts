@@ -1,5 +1,6 @@
 import { fetchQuotes, type PriceSnapshot } from './prices'
 import { sendPush, type PushSubscription } from './push'
+import { fetchEarnings, type EarningsFeed } from './earnings'
 import universe from '../../scripts/universe.json'
 
 /**
@@ -20,6 +21,8 @@ type Env = {
   VAPID_PRIVATE_KEY?: string
   /** Guards the admin endpoint. Without it, that endpoint does not exist. */
   ADMIN_TOKEN?: string
+  /** Without it the earnings calendar is simply not fetched. */
+  ALPHAVANTAGE_KEY?: string
 }
 
 /** Matches the public key the app subscribes with. Public by design. */
@@ -34,6 +37,7 @@ const SUB_PREFIX = 'sub:'
 const STATE_PREFIX = 'state:'
 const PORTFOLIO_PREFIX = 'portfolio:'
 const KEY_LOG = 'sendlog'
+const KEY_EARNINGS = 'earnings'
 
 /** How many recent sends to keep, so the scheduler's work is observable. */
 const LOG_SIZE = 20
@@ -73,7 +77,13 @@ export default {
     }
   },
 
-  async scheduled(_event: ScheduledEvent, env: Env, ctx: ExecutionContext): Promise<void> {
+  async scheduled(event: ScheduledEvent, env: Env, ctx: ExecutionContext): Promise<void> {
+    // Earnings move by days, prices by seconds, so they run on their own
+    // schedules rather than dragging a daily fetch into every other minute.
+    if (event.cron === EARNINGS_CRON) {
+      ctx.waitUntil(refreshEarnings(env))
+      return
+    }
     ctx.waitUntil(runCycle(env, false, 'cron'))
   },
 } satisfies ExportedHandler<Env>
@@ -93,6 +103,7 @@ async function route(
       prices: snapshot ? { count: snapshot.count, updatedAt: snapshot.updatedAt } : null,
       devices: (await env.STORE.list({ prefix: SUB_PREFIX })).keys.length,
       pushConfigured: Boolean(env.VAPID_PRIVATE_KEY),
+      earningsConfigured: Boolean(env.ALPHAVANTAGE_KEY),
     })
   }
 
@@ -114,6 +125,17 @@ async function route(
     return Response.json(snapshot, {
       // Short enough to stay fresh, long enough to absorb a crowd.
       headers: { 'cache-control': 'public, max-age=30' },
+    })
+  }
+
+  if (path === '/v1/earnings' && request.method === 'GET') {
+    const stored = await env.STORE.get(KEY_EARNINGS)
+    // 404 rather than an empty calendar: the app treats a failure as "no
+    // calendar yet" and hides the section, which is the honest display when
+    // nothing has been fetched.
+    if (!stored) return Response.json({ error: 'no earnings yet' }, { status: 404 })
+    return new Response(stored, {
+      headers: { 'content-type': 'application/json', 'cache-control': 'public, max-age=1800' },
     })
   }
 
@@ -183,6 +205,13 @@ async function route(
   if (path === '/v1/admin/run' && request.method === 'POST') {
     if (!env.ADMIN_TOKEN || request.headers.get('x-admin-token') !== env.ADMIN_TOKEN) {
       return Response.json({ error: 'not found' }, { status: 404 })
+    }
+    if (url.searchParams.get('earnings') === '1') {
+      const feed = await refreshEarnings(env)
+      return Response.json({
+        earnings: feed ? { count: feed.count, updatedAt: feed.updatedAt } : null,
+        configured: Boolean(env.ALPHAVANTAGE_KEY),
+      })
     }
     const dryRun = url.searchParams.get('dry') === '1'
     return Response.json(await runCycle(env, dryRun))
@@ -355,6 +384,35 @@ async function runCycle(
   }
 
   return report
+}
+
+/** Must match the earnings entry in wrangler.toml, or it never runs. */
+const EARNINGS_CRON = '23 10 * * *'
+
+/**
+ * Refreshes the earnings calendar. Quiet when no key is configured, because
+ * that is a normal state and the app already copes with no calendar at all.
+ */
+async function refreshEarnings(env: Env): Promise<EarningsFeed | null> {
+  if (!env.ALPHAVANTAGE_KEY) {
+    console.error('no earnings key configured; skipping')
+    return null
+  }
+
+  try {
+    const feed = await fetchEarnings(env.ALPHAVANTAGE_KEY, universe.symbols)
+    if (!feed) {
+      console.error('earnings source returned no tracked symbols; keeping the previous calendar')
+      return null
+    }
+    await env.STORE.put(KEY_EARNINGS, JSON.stringify(feed))
+    console.error(`earnings: ${feed.count} tracked symbols report in the next 90 days`)
+    return feed
+  } catch (error) {
+    // A calendar that fails to refresh must never take prices or alerts down.
+    console.error('earnings refresh failed:', String(error))
+    return null
+  }
 }
 
 /** Fetches and stores a snapshot. Returns null when the fetch was too thin. */

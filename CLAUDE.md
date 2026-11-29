@@ -59,6 +59,7 @@ a placeholder — never a real value. Account id `0bc8a25e796ce9a0b3f639d154d498
 | `POST /v1/test-push` | One notification now, so a user can prove it works. |
 | `GET/PUT /v1/portfolio/:code` | Sync by random code. |
 | `POST /v1/admin/run` | Runs a full cycle now and reports every decision. |
+| `GET /v1/earnings` | The earnings calendar. 404 until a key is set. |
 | `GET /v1/admin/log` | The last 20 sends, with timestamps and trigger. |
 | `GET /health` | Snapshot age, device count, whether push is configured. |
 
@@ -72,6 +73,8 @@ Two secrets, both set with `wrangler secret put`:
   both together or nothing sends.
 - `ADMIN_TOKEN` — guards `/v1/admin/run`. Without the header that route
   answers 404, so it does not advertise itself.
+- `ALPHAVANTAGE_KEY` — optional. Without it the earnings calendar is not
+  fetched and its endpoint answers 404.
 
 **`POST /v1/admin/run` is the debugging tool to reach for first.** It runs a
 cycle against live prices and returns, per threshold, the price, the band and
@@ -112,6 +115,40 @@ scheduler did the work.
 The honest bound: a crossing is caught **within one cron interval**, so at
 most about two minutes, plus however old the price snapshot was — at most
 four. Typically it is one to two minutes end to end.
+
+### The earnings calendar
+
+The Worker refreshes it once a day (`23 10 * * *`) and serves it at
+`GET /v1/earnings`. Without `ALPHAVANTAGE_KEY` nothing is fetched, the
+endpoint answers 404, and the earnings parts of the app do not appear — which
+is the honest display and what they already did.
+
+Finding a source that would answer at all took six attempts. **Five refuse
+datacenter addresses**, from this container and from a Cloudflare address
+alike, so do not go looking again:
+
+| Source | Answer |
+| --- | --- |
+| Nasdaq calendar | 520 to Cloudflare, timeouts from here |
+| SEC EDGAR | 403 "Request Rate Threshold Exceeded", on the first request |
+| The quote provider's fundamentals | 401 without a session token |
+| stooq | connection reset |
+| ntfy, tried as a relay | 429 intermittently |
+| **Alpha Vantage** | **200** |
+
+One request returns the whole market's calendar for three months, so even a
+small daily allowance is ample: the cron is daily and the app caches for half
+an hour.
+
+The response is CSV and company names contain commas, so quoted fields are
+respected. Rate limits and bad keys come back as **JSON with a 200**, not as
+an error — a naive parse would turn that into an empty calendar, so
+`fetchEarnings` rejects a body starting with `{`. The parser is tested
+against a row with a quoted comma, a duplicate symbol, an untracked symbol
+and a missing estimate.
+
+`POST /v1/admin/run?earnings=1` refreshes on demand, which is how to check a
+new key without waiting a day.
 
 ### Sync
 
@@ -192,12 +229,12 @@ locally.
 
 ```
 worker/
-  src/index.ts          Routes, cron, storage
+  src/index.ts          Routes, crons, storage
   src/prices.ts         Fetches quotes
+  src/earnings.ts       Fetches and parses the earnings calendar
   src/push.ts           VAPID signing and aes128gcm encryption, Web Crypto only
 scripts/
   universe.json         Symbols the Worker tracks (it imports this file)
-  fetch-earnings.mjs    Earnings calendar; its workflow is switched off
 src/
   types.ts              Shared data shapes
   lib/
@@ -205,7 +242,7 @@ src/
     portfolio.ts        Value, profit/loss, day change, allocation  (pure)
     alerts.ts           Threshold crossing detection                (pure)
     quotes.ts           Fetching the price feed, resolving a holding's price
-    earnings.ts         Fetching the earnings feed; date, cap and volume text
+    earnings.ts         Reading the Worker's calendar; date and figure text
     storage.ts          localStorage, validation, v1→v2 migration
     notify.ts           Notification permission and display
     backup.ts           Export and restore the portfolio as a JSON file
@@ -314,10 +351,10 @@ provider; CI does not.
 
 ## Known gaps, in rough priority order
 
-0. **Feed the earnings calendar.** The UI is built and waiting; nothing
-   produces the file. See "The earnings calendar" above for what was tried and
-   the two routes left.
-1. **Nothing blocking.** Prices, alerts, push and sync are all live and
+0. **Set `ALPHAVANTAGE_KEY`** and the earnings calendar starts working. The
+   fetching, parsing, storage, schedule and UI are all in place and the parser
+   is tested; only the key is missing.
+1. **Nothing else blocking.** Prices, alerts, push and sync are live and
    verified end to end against the Worker and real prices.
 
 2. **Price history and a chart** of portfolio value over time. Would need the
