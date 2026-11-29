@@ -2,36 +2,31 @@ import type { Holding } from '../types'
 import { hasAlerts } from './alerts'
 
 /**
- * Real push notifications — the kind that reach a phone whose app is closed.
+ * Push notifications that reach a phone whose app is closed.
  *
- * There is no server here. A push message is just a signed HTTPS POST to the
- * browser vendor's push service, and a GitHub Action can send that. What an
- * Action cannot do is receive anything from a browser, so the one link this
- * design cannot automate is getting a subscription out of the phone and into
- * the repository: the user copies a block of text once and pastes it into a
- * repository secret. That is the whole price of admission — no accounts, no
- * services, no money.
- *
- * The public half of the signing key is below. It is public by design; it
- * identifies this app to the push service and is useless on its own.
+ * A Worker holds each device's subscription and sends the notifications, so
+ * turning this on is one tap and nothing else: no copying, no pasting, no
+ * account. Granting permission still happens on the device, because only the
+ * device can do that — which is the entire point of the permission model.
+ */
+
+export const API_BASE = 'https://menayot.talfarage3331.workers.dev'
+
+/**
+ * The public half of the signing key. Public by design: it identifies this
+ * app to the push service and is useless on its own. Its private half lives
+ * only as a Worker secret.
  */
 const VAPID_PUBLIC_KEY =
   'BE2bJCaIjhFqDmlQor-AyRV1dekOXAXpdjd1z4ldrO9dOiURdx-bF4FPY5KkTbZ-VFGIVK3JRjfwShvmLjEP74U'
 
-/** One holding's thresholds, in the shape the sender expects. */
+const TIMEOUT_MS = 15_000
+
+/** One holding's thresholds, in the shape the Worker expects. */
 export type PushAlert = {
   symbol: string
   low: number | null
   high: number | null
-}
-
-/** Exactly what the user pastes into the repository secret. */
-export type PushRegistration = {
-  version: 1
-  /** Free-text label so several devices can be told apart in the secret. */
-  device: string
-  subscription: PushSubscriptionJSON
-  alerts: PushAlert[]
 }
 
 export function pushSupported(): boolean {
@@ -42,7 +37,6 @@ export function pushSupported(): boolean {
   )
 }
 
-/** The subscription this browser already holds, if any. */
 export async function existingSubscription(): Promise<PushSubscription | null> {
   if (!pushSupported()) return null
   try {
@@ -54,59 +48,98 @@ export async function existingSubscription(): Promise<PushSubscription | null> {
 }
 
 /**
- * Subscribes this browser to push. Must be called from a tap: the permission
- * prompt it triggers is refused without a user gesture, and on iOS it does
- * not exist at all until the app is on the home screen.
+ * Subscribes this browser and tells the Worker about it. Must be called from
+ * a tap: the permission prompt is refused without a user gesture, and on iOS
+ * it does not exist at all until the app is on the home screen.
  */
-export async function subscribeToPush(): Promise<PushSubscription> {
+export async function enablePush(holdings: Holding[]): Promise<void> {
   if (!pushSupported()) throw new Error('הדפדפן הזה לא תומך בהתראות פוש')
 
   const permission = await Notification.requestPermission()
   if (permission !== 'granted') throw new Error('לא אישרת התראות')
 
   const registration = await navigator.serviceWorker.ready
-  const existing = await registration.pushManager.getSubscription()
-  if (existing) return existing
+  const subscription =
+    (await registration.pushManager.getSubscription()) ??
+    (await registration.pushManager.subscribe({
+      // Required by every browser: a push that shows nothing is not allowed.
+      userVisibleOnly: true,
+      applicationServerKey: urlBase64ToUint8Array(VAPID_PUBLIC_KEY),
+    }))
 
-  return registration.pushManager.subscribe({
-    // Required by every browser: a push that shows nothing is not allowed.
-    userVisibleOnly: true,
-    applicationServerKey: urlBase64ToUint8Array(VAPID_PUBLIC_KEY),
-  })
-}
-
-export async function unsubscribeFromPush(): Promise<void> {
-  const subscription = await existingSubscription()
-  await subscription?.unsubscribe()
+  await syncRegistration(subscription, holdings)
 }
 
 /**
- * Builds the block of text the user pastes. Only holdings that actually have
- * a threshold are included — the sender has nothing to do with the rest, and
- * leaving them out keeps the blob small and the user's full portfolio out of
- * it.
+ * Sends the current thresholds up. Called whenever they change, so the Worker
+ * never alerts on a band the user has since moved.
  */
-export function buildRegistration(
+export async function syncRegistration(
   subscription: PushSubscription,
   holdings: Holding[],
-  device: string,
-): PushRegistration {
-  return {
-    version: 1,
-    device,
-    subscription: subscription.toJSON(),
-    alerts: holdings.filter(hasAlerts).map((holding) => ({
-      symbol: holding.symbol,
-      low: holding.alertLow,
-      high: holding.alertHigh,
-    })),
+): Promise<void> {
+  const response = await fetch(`${API_BASE}/v1/register`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    signal: AbortSignal.timeout(TIMEOUT_MS),
+    body: JSON.stringify({
+      device: describeDevice(),
+      subscription: subscription.toJSON(),
+      alerts: alertsFor(holdings),
+    }),
+  })
+
+  if (!response.ok) throw new Error(`הרישום לשרת נכשל (${response.status})`)
+}
+
+export async function disablePush(): Promise<void> {
+  const subscription = await existingSubscription()
+  if (!subscription) return
+
+  // Tell the Worker first; a subscription it keeps writing to after the
+  // browser has dropped it is just noise in its logs.
+  try {
+    await fetch(`${API_BASE}/v1/unregister`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      signal: AbortSignal.timeout(TIMEOUT_MS),
+      body: JSON.stringify({ endpoint: subscription.endpoint }),
+    })
+  } catch {
+    // Unsubscribing locally still matters even if the Worker was unreachable.
+  }
+
+  await subscription.unsubscribe()
+}
+
+/** Asks the Worker to send one notification now, to prove the chain works. */
+export async function sendTestPush(): Promise<void> {
+  const subscription = await existingSubscription()
+  if (!subscription) throw new Error('המכשיר הזה לא רשום להתראות')
+
+  const response = await fetch(`${API_BASE}/v1/test-push`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    signal: AbortSignal.timeout(TIMEOUT_MS),
+    body: JSON.stringify({ endpoint: subscription.endpoint }),
+  })
+
+  const result = (await response.json().catch(() => null)) as { ok?: boolean } | null
+  if (!response.ok || !result?.ok) {
+    throw new Error('השרת לא הצליח לשלוח. נסה לכבות ולהפעיל את ההתראות מחדש.')
   }
 }
 
-/**
- * A short, stable-ish name for this device, so a secret holding several
- * registrations can be read by a human.
- */
+/** Only holdings with a threshold matter to the sender. */
+export function alertsFor(holdings: Holding[]): PushAlert[] {
+  return holdings.filter(hasAlerts).map((holding) => ({
+    symbol: holding.symbol,
+    low: holding.alertLow,
+    high: holding.alertHigh,
+  }))
+}
+
+/** A short name so several devices can be told apart. */
 export function describeDevice(): string {
   const agent = navigator.userAgent
   if (/iphone/i.test(agent)) return 'iPhone'
@@ -117,12 +150,7 @@ export function describeDevice(): string {
   return 'מכשיר'
 }
 
-/**
- * The push API wants the key as bytes, not as the base64url text it ships in.
- *
- * The array is built over an explicit ArrayBuffer because `BufferSource` does
- * not accept a view that might sit on a SharedArrayBuffer.
- */
+/** The push API wants the key as bytes, not the base64url text it ships in. */
 function urlBase64ToUint8Array(base64: string): Uint8Array<ArrayBuffer> {
   const padded = base64.padEnd(base64.length + ((4 - (base64.length % 4)) % 4), '=')
   const standard = padded.replace(/-/g, '+').replace(/_/g, '/')

@@ -39,182 +39,73 @@ not run commands, read diffs, or open a terminal. So:
 - **vite-plugin-pwa** for the manifest and service worker.
 - No router, no state library, no backend server. Keep it that way.
 
-## How prices work, and why
+## The Worker — prices, push and sync
 
-Everything is USD. Every instrument tracked is US-listed and quoted in dollars,
-so there is no currency setting and no exchange rate anywhere. Do not add one
-without also adding a real FX source.
+`worker/` is a Cloudflare Worker on the owner's free account. It exists
+because three things a static site cannot do all needed the same thing, and
+it turned out to be one small server rather than three workarounds.
 
-The quote provider sends **no CORS headers**, so the browser cannot call it.
-The way round that, without any paid service or extra account:
+**Live:** `https://menayot.talfarage3331.workers.dev`
+**Deploy:** `cd worker && CLOUDFLARE_ACCOUNT_ID=<id> CLOUDFLARE_API_TOKEN=proxy-injected npx wrangler deploy`
 
-1. `.github/workflows/prices.yml` is triggered every 30 minutes while US
-   markets are open and then loops, calling `scripts/fetch-prices.mjs` six
-   times five minutes apart. See "GitHub's scheduler is the weak link" below
-   for why it is built that way.
-2. That script reads `scripts/universe.json`, fetches quotes 20 symbols at a
-   time (the upstream limit), and writes `prices.json`.
-3. The workflow **force-pushes that one file to the `data` branch**, replacing
-   it each run so the repository does not grow by a commit every 5 minutes.
-4. The app reads it from `raw.githubusercontent.com`, which *does* send
-   `access-control-allow-origin: *`.
+The token is injected by this environment's proxy, so the variable only needs
+a placeholder — never a real value. Account id `0bc8a25e796ce9a0b3f639d154d4989b`.
 
-### The earnings calendar — built, wired, and NOT currently fed
-
-The app reads an `earnings.json` from the `data` branch and shows the next
-report date, its EPS forecast and market cap. All of that works. **No such
-file is being produced**, so the earnings parts of the UI simply do not appear.
-This is the honest state of things; do not describe the feature as working.
-
-`scripts/fetch-earnings.mjs` and `.github/workflows/earnings.yml` exist and are
-correct, pointed at Nasdaq's keyless calendar. Its schedule is switched off
-because that source **refuses datacenter addresses**: a GitHub runner fetched
-0 of the days it asked for, exactly as the development container did. This was
-confirmed from a CI log, not guessed.
-
-What was tried, so it is not tried again:
-
-- **Nasdaq's calendar** — keyless and perfect in shape (date, pre/post market,
-  EPS forecast, market cap), but blocked from any cloud address. A browser or a
-  home connection gets a 200 in two seconds.
-- **The quote provider's own fundamentals endpoint** — answers 401 without a
-  session token. Obtaining that token means working around an access control,
-  so it was not pursued.
-- **SEC EDGAR** — answers 403 "Request Rate Threshold Exceeded" on the very
-  first request from this container, which is shared-IP reputation rather than
-  anything this project did.
-
-Three independent sources, all refusing cloud egress. Treat "a free financial
-API will work from CI" as false until proven otherwise on the actual runner.
-- **Node's `fetch` against Nasdaq** — dies with "other side closed" after 30
-  seconds where curl gets a 200 in two, which is why the script shells out to
-  curl with `--http1.1` (its HTTP/2 streams abort with INTERNAL_ERROR). Keep
-  that if the script is ever revived.
-
-The remaining route is **a free API key** (Finnhub or similar — free tier, no
-card): point `fetch-earnings.mjs` at it, hold the key in a repository secret,
-re-enable the cron. The owner has not asked for this yet.
-
-Until then `useEarnings` makes **one attempt per page load** and then stops, so
-a missing feed costs one 404 rather than one on every refocus. Nothing else
-needs changing when a feed finally appears.
-
-Both workflows write the same `data` branch, so **each one fetches the branch
-first and puts the other's file back** before force-pushing. Breaking that
-would mean the 10-minute price run silently deletes the earnings file.
-
-**To track a new symbol, add it to `scripts/universe.json`.** Nothing else.
-A holding whose symbol is not in the universe falls back to a hand-typed
-`manualPrice`, and the UI says so.
-
-284 symbols are tracked, in 15 requests per run. After adding one, check the
-run's log: the provider silently serves no data for a handful of perfectly
-valid tickers (BK, MMC and K were removed for that reason, and neither the
-batch nor the per-symbol endpoint returns them).
-
-### GitHub's scheduler is the weak link — measured, not guessed
-
-Over the first two days GitHub granted **3 scheduled runs out of roughly 120
-requested**, and two of the three arrived hours outside the configured window.
-That is not delay, it is the platform dropping the great majority of triggers
-for this repository. No cron expression fixes it; `*/5` produced zero runs and
-`*/10` produced three.
-
-So the design stopped relying on trigger frequency. A run no longer fetches
-once and exits: it **fetches and publishes six times at five-minute spacing**,
-about 25 minutes of coverage from a single granted trigger, with a 32-minute
-job ceiling and `cancel-in-progress` so a newer trigger replaces an older
-loop. The ask dropped to every 30 minutes, since requests near the 5-minute
-floor are dropped first. Verified on CI with `passes=2, gap_seconds=40`: both
-passes fetched 284 symbols and published, "published 2 of 2 passes".
-
-A failed pass no longer kills the run; the job fails only if every pass
-failed. `workflow_dispatch` takes `passes` and `gap_seconds` so the loop can
-be tested in a minute instead of half an hour.
-
-If prices go stale again: list `prices.yml` runs filtered to the `schedule`
-event and count them against what the cron asked for before changing
-anything. Trigger it by hand to refresh immediately. Genuinely frequent
-updates need a real scheduler, which is the same server that would solve push.
-
-**The repository's default branch is `claude/bold-brahmagupta-b90zff`, not
-`main`.** GitHub makes the first branch pushed the default, and that branch
-went up before `main` existed. Scheduled workflows run from the default
-branch, which is why every scheduled run reports it. Both branches are kept
-identical by pushing to both, so nothing has run stale — but keep doing that,
-or the schedule will silently execute old code. Only a repository setting can
-change the default, which no API available here can reach.
-
-`raw.githubusercontent.com` also caches for 5 minutes on top of all this.
-`Header` always shows how stale the prices are; never present them as
-tick-by-tick live.
-
-## Push notifications — real ones, with no server and no accounts
-
-A push message is a **signed HTTPS POST** to the browser vendor's push
-service. CI can send that, so there is no server here and nothing to pay for.
-What CI cannot do is *receive* anything from a browser, and that is the one
-link this design cannot automate: a subscription gets from the phone into the
-repository because the user copies it out of the app and pastes it into a
-secret. Everything after that is automatic.
-
-The pieces:
-
-- `src/sw.ts` — the service worker, hand-written (`injectManifest`, not the
-  generated worker) because it has to handle `push` and `notificationclick`.
-  Everything above the push handler is the precaching the generator did.
-- `src/lib/push.ts` — subscribe, unsubscribe, and build the block of text the
-  user pastes. Holds the **VAPID public key**, which is public by design.
-- `src/components/PushSetup.tsx` — the panel: enable, show the code, copy,
-  link to the secrets page.
-- `scripts/send-push.mjs` — runs in CI after every price fetch. Reads
-  `VAPID_PRIVATE_KEY` and `PUSH_REGISTRATIONS`, compares prices to thresholds,
-  sends. **Missing secrets are a no-op, not a failure** — the price pipeline
-  must keep working while push is unconfigured.
-
-Two repository secrets, both pasted by hand, neither an account:
-
-| Secret | What it is |
+| Endpoint | Does |
 | --- | --- |
-| `VAPID_PRIVATE_KEY` | The signing key. Pairs with the public key in `push.ts` — **regenerate both together or nothing works.** |
-| `PUSH_REGISTRATIONS` | JSON array of `{device, subscription, alerts}` straight from the app. |
+| `GET /v1/prices` | The current snapshot, with CORS. What the app reads. |
+| `POST /v1/register` | Stores a device's push subscription and its thresholds. |
+| `POST /v1/unregister` | Drops one. |
+| `POST /v1/test-push` | One notification now, so a user can prove it works. |
+| `GET/PUT /v1/portfolio/:code` | Sync by random code. **No UI yet.** |
+| `GET /health` | Snapshot age, device count, whether push is configured. |
 
-De-duplication works like the in-app alerts: a crossing fires once, the side
-is remembered in `push-state.json` on the `data` branch, and it only clears
-when the price comes back inside the band. A `404` or `410` from the push
-service means the browser discarded that subscription and the user has to
-register again.
+Storage is the `STORE` KV namespace (`8d0d47fc95054308be64b56c60fa8698`):
+`prices`, `sub:<hash>`, `state:<hash>`, `portfolio:<code>`.
 
-Verified end to end against a local HTTPS stand-in for the push service:
-VAPID header present, `aes128gcm` payload, one notification per crossing,
-none on repeat passes, a fresh one after the price returns and crosses again,
-and clean no-ops for missing or malformed secrets.
+The only secret is `VAPID_PRIVATE_KEY`, set with `wrangler secret put`. Its
+public half is in `worker/src/index.ts` and `src/lib/push.ts` and **must match**
+— regenerate both together or nothing sends.
 
-**To prove a setup works, run the `Send a test push` workflow by hand.** It
-sends one notification to every registered device, touches no state, and
-*fails* when the secrets are missing — a test that quietly does nothing would
-be worse than no test. Reach for it before debugging anything else; it tells
-you in thirty seconds whether the break is in the secrets, the subscription,
-or the price logic.
+### Why prices moved here
 
-**This scales to the owner and anyone who pastes their own code — not to
-strangers he shares the link with**, because their browsers have no way to
-deposit a subscription anywhere. That still needs a server.
+The quote provider sends no CORS headers, so the browser still cannot call it
+— but the Worker reaches it in about 60ms, and Cloudflare honours its cron.
+GitHub granted 3 scheduled runs out of roughly 120 requested over two days.
+That pipeline is deleted; do not resurrect it, and do not run a second sender
+anywhere, or every alert arrives twice.
 
-Two things are irreducible and should not be re-litigated:
+Cron is `*/2 13-22 * * 1-5` — every two minutes while US markets are open.
+On top of that, a request for prices that finds the snapshot more than five
+minutes old serves it and refreshes behind the request, so a missed schedule
+costs freshness and never service. Verified: a three-hour-old snapshot was
+current again within seconds of one page load.
 
-- **Granting notification permission happens on the device.** Nobody can do
-  it on a user's behalf; preventing exactly that is what the permission model
-  is for.
-- **Creating the repository secrets needs admin access**, which no tool
-  available here has. `gh` is restricted to search in this environment.
+### Push, and what is actually irreducible
 
-`ntfy.sh` was tested as an account-free channel for depositing subscriptions
-automatically — it does send `access-control-allow-origin: *`, so a browser
-could write to it, but it answered 429 intermittently from this container on
-the very first request. That makes five free services in this project
-refusing or throttling cloud addresses. Do not build the registration path on
-one of them.
+The push crypto is hand-written against Web Crypto, because the Node library
+cannot run in a Worker. Hand-written crypto deserves suspicion, so it was
+proved rather than read:
+
+- A test played the browser — made a real subscription key pair, had the
+  Worker encrypt for it, and **decrypted the result**. The plaintext came back
+  byte for byte, Hebrew included, with the correct record delimiter.
+- The VAPID token was verified against the public key, and then against
+  Google: a send to a real FCM endpoint with a nonsense token returned **410**,
+  not 401 or 403. Google accepted the signature and only rejected the token,
+  which is exactly what an expired real device returns.
+
+Turning push on is now **one tap**. The app subscribes and registers itself;
+nobody pastes anything. Thresholds are re-sent whenever they change, debounced,
+so an edited band takes effect by itself.
+
+What remains irreducible: **granting permission happens on the device.** No
+server changes that — preventing exactly that is what the permission model is
+for. On iOS it also requires the app to be on the home screen first.
+
+A `404` or `410` from the push service means the browser discarded that
+subscription, and the Worker deletes it. That is self-cleaning, and was seen
+working: dead test registrations disappeared on their own.
 
 ## How in-app alerts work, and their one real limit
 
@@ -223,9 +114,9 @@ one of them.
 remembered in localStorage and only clears when the price returns inside the
 band, so one crossing notifies once rather than on every refresh.
 
-**These in-app alerts only fire while the app is running.** Reaching a closed
-phone is what the push pipeline above is for, and it only works once its two
-secrets are set. Until then, do not claim otherwise in the UI.
+These in-app alerts fire only while the app is running. They are now a
+belt-and-braces layer: the Worker reaches a closed phone, and this catches a
+crossing the moment someone opens the app.
 
 On iOS, notifications do not exist at all until the app is added to the home
 screen (iOS 16.4+), and permission must be requested from a tap.
@@ -252,11 +143,13 @@ locally.
 ## Layout
 
 ```
+worker/
+  src/index.ts          Routes, cron, storage
+  src/prices.ts         Fetches quotes
+  src/push.ts           VAPID signing and aes128gcm encryption, Web Crypto only
 scripts/
-  universe.json         Symbols both feeds track
-  fetch-prices.mjs      Runs on CI in a loop, writes prices.json
-  fetch-earnings.mjs    Runs on CI daily, writes earnings.json
-  send-push.mjs         Runs on CI after each fetch, sends price alerts
+  universe.json         Symbols the Worker tracks (it imports this file)
+  fetch-earnings.mjs    Earnings calendar; its workflow is switched off
 src/
   types.ts              Shared data shapes
   lib/
@@ -269,7 +162,7 @@ src/
     notify.ts           Notification permission and display
     backup.ts           Export and restore the portfolio as a JSON file
     persistence.ts      Persistent-storage request and backup staleness
-    push.ts             Subscribe, unsubscribe, build the paste-in code
+    push.ts             Subscribe, register with the Worker, test, unsubscribe
   hooks/
     usePortfolio.ts     Owns holdings and every action on them
     useQuotes.ts        Keeps the price feed current (timer + on refocus)
@@ -372,17 +265,10 @@ provider; CI does not.
 0. **Feed the earnings calendar.** The UI is built and waiting; nothing
    produces the file. See "The earnings calendar" above for what was tried and
    the two routes left.
-1. **Push for people who are not the owner, and per-user storage.** Push
-   itself is built and works (see above) for anyone willing to paste their own
-   code into the repository secret. Strangers who open a shared link cannot:
-   a browser has no way to deposit its subscription anywhere free and
-   account-less. Same for syncing a portfolio between devices.
+1. **A sync UI.** The Worker already stores and serves a portfolio under a
+   random code, and the endpoints are verified. Nothing in the app uses them
+   yet. The owner chose this model: a random code, no email, no password.
 
-   Both need a server. Cloudflare Workers on the free plan closes both (cron
-   down to a minute, free KV or D1, no credit card). **The owner was asked and
-   chose to stay without one for now**, and picked the identity model for when
-   it is revisited: a random **sync code**, no email and no password. Do not
-   build sign-up forms.
 2. **Price history and a chart** of portfolio value over time. Would need the
    price Action to append to a history file rather than replace it.
 3. **Dividends and fees** in the profit calculation.

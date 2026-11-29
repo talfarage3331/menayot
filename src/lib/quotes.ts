@@ -1,23 +1,23 @@
 import type { Holding, PriceFeed, Quote } from '../types'
 
 /**
- * Where the published price file lives.
+ * Where prices come from.
  *
  * The quote provider sends no CORS headers, so a page cannot call it directly.
- * A scheduled GitHub Action fetches quotes server-side and force-pushes the
- * result to the `data` branch; raw.githubusercontent.com serves that file with
- * `access-control-allow-origin: *`, which the browser will accept.
+ * The Worker fetches on the page's behalf and answers with headers a browser
+ * accepts. It refreshes every two minutes while US markets are open, and
+ * refreshes on demand if a request finds the snapshot stale — so a missed
+ * schedule costs freshness, never service.
  */
-const FEED_URL =
-  'https://raw.githubusercontent.com/talfarage3331/menayot/data/prices.json'
+const FEED_URL = 'https://menayot.talfarage3331.workers.dev/v1/prices'
 
 const TIMEOUT_MS = 15_000
 
 /** Fetches the current price feed. Throws on network or parse failure. */
 export async function fetchPriceFeed(): Promise<PriceFeed> {
   const response = await fetch(FEED_URL, {
-    // The file changes every few minutes and the CDN caches it for five,
-    // so ask for a fresh copy rather than whatever the browser kept.
+    // The Worker sets its own short cache header; asking for a revalidation
+    // keeps a backgrounded phone from showing minutes-old numbers.
     cache: 'no-cache',
     signal: AbortSignal.timeout(TIMEOUT_MS),
   })

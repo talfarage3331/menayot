@@ -117,7 +117,7 @@ export default function App() {
 
               {owned.length > 0 && <Allocation stats={stats} />}
 
-              <PushSetup holdings={portfolio.holdings} repo="talfarage3331/menayot" />
+              <PushSetup holdings={portfolio.holdings} />
               <BackupPanel
                 holdings={portfolio.holdings}
                 onRestore={portfolio.replaceHoldings}

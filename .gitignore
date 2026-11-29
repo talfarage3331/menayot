@@ -25,3 +25,7 @@ dist-ssr
 
 # PWA dev output
 dev-dist
+
+# Worker build state
+worker/node_modules
+worker/.wrangler

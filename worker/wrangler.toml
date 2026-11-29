@@ -1,0 +1,14 @@
+name = "menayot"
+main = "src/index.ts"
+compatibility_date = "2026-11-01"
+# No compatibility flags: the push crypto is Web Crypto only.
+
+[triggers]
+# Every two minutes while US markets are open, covering EST and EDT plus a
+# little either side. Cloudflare honours this, unlike the scheduler this
+# replaces. Outside these hours prices do not move, so nothing runs.
+crons = ["*/2 13-22 * * 1-5"]
+
+[[kv_namespaces]]
+binding = "STORE"
+id = "8d0d47fc95054308be64b56c60fa8698"

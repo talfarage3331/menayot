@@ -1,0 +1,319 @@
+import { fetchQuotes, type PriceSnapshot } from './prices'
+import { sendPush, type PushSubscription } from './push'
+import universe from '../../scripts/universe.json'
+
+/**
+ * The menayot Worker.
+ *
+ * Three jobs, none of which a static site can do:
+ *
+ *  - **Prices.** Fetches quotes every couple of minutes while US markets are
+ *    open and serves them with CORS headers the browser will accept.
+ *  - **Push.** Holds each device's subscription, so nobody has to paste
+ *    anything, and sends real notifications when a threshold is crossed.
+ *  - **Sync.** Stores a portfolio under a random code, so the same portfolio
+ *    opens on a second device. No email, no password, no account.
+ */
+
+type Env = {
+  STORE: KVNamespace
+  VAPID_PRIVATE_KEY?: string
+}
+
+/** Matches the public key the app subscribes with. Public by design. */
+const VAPID_PUBLIC_KEY =
+  'BE2bJCaIjhFqDmlQor-AyRV1dekOXAXpdjd1z4ldrO9dOiURdx-bF4FPY5KkTbZ-VFGIVK3JRjfwShvmLjEP74U'
+
+const VAPID_SUBJECT = 'https://github.com/talfarage3331/menayot'
+const APP_URL = 'https://talfarage3331.github.io/menayot/'
+
+const KEY_PRICES = 'prices'
+const SUB_PREFIX = 'sub:'
+const STATE_PREFIX = 'state:'
+const PORTFOLIO_PREFIX = 'portfolio:'
+
+/** A sync code is kept to this shape so a typo cannot address someone else. */
+const SYNC_CODE = /^[A-Z0-9]{8,32}$/
+
+/** Past this, a request for prices also kicks a background refresh. */
+const STALE_AFTER_MINUTES = 5
+
+type Alert = { symbol: string; low: number | null; high: number | null }
+type Registration = {
+  device: string
+  subscription: PushSubscription
+  alerts: Alert[]
+  updatedAt: string
+}
+
+export default {
+  async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
+    if (request.method === 'OPTIONS') return cors(new Response(null, { status: 204 }))
+
+    const url = new URL(request.url)
+    try {
+      return cors(await route(request, env, url, ctx))
+    } catch (error) {
+      return cors(Response.json({ error: String(error) }, { status: 500 }))
+    }
+  },
+
+  async scheduled(_event: ScheduledEvent, env: Env, ctx: ExecutionContext): Promise<void> {
+    ctx.waitUntil(refreshAndAlert(env))
+  },
+} satisfies ExportedHandler<Env>
+
+async function route(
+  request: Request,
+  env: Env,
+  url: URL,
+  ctx: ExecutionContext,
+): Promise<Response> {
+  const path = url.pathname
+
+  if (path === '/health') {
+    const snapshot = await readPrices(env)
+    return Response.json({
+      ok: true,
+      prices: snapshot ? { count: snapshot.count, updatedAt: snapshot.updatedAt } : null,
+      devices: (await env.STORE.list({ prefix: SUB_PREFIX })).keys.length,
+      pushConfigured: Boolean(env.VAPID_PRIVATE_KEY),
+    })
+  }
+
+  if (path === '/v1/prices' && request.method === 'GET') {
+    let snapshot = await readPrices(env)
+
+    // Self-healing: with nothing stored at all, fetch before answering. If
+    // the snapshot is merely stale, serve it and refresh behind the request
+    // so nobody waits. This means a missed cron costs freshness, not
+    // service.
+    if (!snapshot) {
+      snapshot = await refreshPrices(env)
+      if (!snapshot) return Response.json({ error: 'no prices yet' }, { status: 503 })
+    } else if (ageMinutes(snapshot.updatedAt) > STALE_AFTER_MINUTES) {
+      ctx.waitUntil(refreshAndAlert(env))
+    }
+
+    return Response.json(snapshot, {
+      // Short enough to stay fresh, long enough to absorb a crowd.
+      headers: { 'cache-control': 'public, max-age=30' },
+    })
+  }
+
+  if (path === '/v1/register' && request.method === 'POST') {
+    const body = (await request.json()) as Partial<Registration>
+    if (!body?.subscription?.endpoint || !Array.isArray(body.alerts)) {
+      return Response.json({ error: 'bad registration' }, { status: 400 })
+    }
+
+    const id = await subscriptionId(body.subscription.endpoint)
+    const registration: Registration = {
+      device: typeof body.device === 'string' ? body.device.slice(0, 40) : 'device',
+      subscription: body.subscription,
+      alerts: body.alerts.slice(0, 200),
+      updatedAt: new Date().toISOString(),
+    }
+    await env.STORE.put(SUB_PREFIX + id, JSON.stringify(registration))
+    return Response.json({ ok: true, id, alerts: registration.alerts.length })
+  }
+
+  if (path === '/v1/unregister' && request.method === 'POST') {
+    const { endpoint } = (await request.json()) as { endpoint?: string }
+    if (!endpoint) return Response.json({ error: 'endpoint required' }, { status: 400 })
+
+    const id = await subscriptionId(endpoint)
+    await env.STORE.delete(SUB_PREFIX + id)
+    await env.STORE.delete(STATE_PREFIX + id)
+    return Response.json({ ok: true })
+  }
+
+  // Sends one notification to a single device, so a user can prove their own
+  // setup works without waiting for the market to move.
+  if (path === '/v1/test-push' && request.method === 'POST') {
+    const { endpoint } = (await request.json()) as { endpoint?: string }
+    if (!endpoint) return Response.json({ error: 'endpoint required' }, { status: 400 })
+    if (!env.VAPID_PRIVATE_KEY) {
+      return Response.json({ error: 'push not configured' }, { status: 503 })
+    }
+
+    const id = await subscriptionId(endpoint)
+    const stored = await env.STORE.get(SUB_PREFIX + id)
+    if (!stored) return Response.json({ error: 'not registered' }, { status: 404 })
+
+    const registration = JSON.parse(stored) as Registration
+    const response = await push(env, registration.subscription, {
+      title: 'מניות — בדיקה',
+      body: `ההתראות עובדות. ${registration.alerts.length} גבולות רשומים למכשיר הזה.`,
+      tag: 'test',
+      url: APP_URL,
+    })
+    return Response.json({ ok: response.ok, status: response.status })
+  }
+
+  const portfolioMatch = path.match(/^\/v1\/portfolio\/([^/]+)$/)
+  if (portfolioMatch) {
+    const code = decodeURIComponent(portfolioMatch[1]).toUpperCase()
+    if (!SYNC_CODE.test(code)) {
+      return Response.json({ error: 'bad sync code' }, { status: 400 })
+    }
+
+    if (request.method === 'GET') {
+      const stored = await env.STORE.get(PORTFOLIO_PREFIX + code)
+      if (!stored) return Response.json({ error: 'not found' }, { status: 404 })
+      return new Response(stored, { headers: { 'content-type': 'application/json' } })
+    }
+
+    if (request.method === 'PUT') {
+      const body = await request.text()
+      // A portfolio is small; anything large is a mistake or an abuse.
+      if (body.length > 256 * 1024) {
+        return Response.json({ error: 'too large' }, { status: 413 })
+      }
+      try {
+        JSON.parse(body)
+      } catch {
+        return Response.json({ error: 'not json' }, { status: 400 })
+      }
+      await env.STORE.put(PORTFOLIO_PREFIX + code, body)
+      return Response.json({ ok: true, savedAt: new Date().toISOString() })
+    }
+  }
+
+  return Response.json({ error: 'not found' }, { status: 404 })
+}
+
+/* ----------------------------------------------------------------- cron */
+
+/**
+ * One pass: refresh prices, then notify anyone whose threshold was crossed.
+ *
+ * Alerts fire on the transition into a breach. Which side each device is
+ * already on lives in KV, so a crossing notifies once and only clears when
+ * the price comes back inside the band.
+ */
+async function refreshAndAlert(env: Env): Promise<void> {
+  const snapshot = await refreshPrices(env)
+  if (!snapshot || !env.VAPID_PRIVATE_KEY) return
+
+  const listed = await env.STORE.list({ prefix: SUB_PREFIX })
+  for (const key of listed.keys) {
+    const stored = await env.STORE.get(key.name)
+    if (!stored) continue
+
+    const registration = JSON.parse(stored) as Registration
+    const id = key.name.slice(SUB_PREFIX.length)
+    const previous = JSON.parse((await env.STORE.get(STATE_PREFIX + id)) ?? '{}') as Record<
+      string,
+      'low' | 'high'
+    >
+    const next: Record<string, 'low' | 'high'> = {}
+    let gone = false
+
+    for (const alert of registration.alerts) {
+      const quote = snapshot.quotes[alert.symbol]
+      // Without a live price there is nothing to compare, so the old side is
+      // carried forward rather than silently cleared.
+      if (!quote) {
+        if (previous[alert.symbol]) next[alert.symbol] = previous[alert.symbol]
+        continue
+      }
+
+      const side = sideFor(alert, quote.price)
+      if (side) next[alert.symbol] = side
+      if (!side || previous[alert.symbol] === side) continue
+
+      const threshold = side === 'high' ? alert.high : alert.low
+      const response = await push(env, registration.subscription, {
+        title: `${alert.symbol} ${side === 'high' ? '▲' : '▼'}`,
+        body:
+          `${alert.symbol} ${side === 'high' ? 'עלתה אל מעל' : 'ירדה אל מתחת'} ` +
+          `ל־${money(threshold)}. המחיר כעת ${money(quote.price)}.`,
+        tag: `${alert.symbol}:${side}`,
+        url: APP_URL,
+      })
+
+      // The browser threw this subscription away; stop writing to it.
+      if (response.status === 404 || response.status === 410) {
+        gone = true
+        break
+      }
+    }
+
+    if (gone) {
+      await env.STORE.delete(key.name)
+      await env.STORE.delete(STATE_PREFIX + id)
+    } else {
+      await env.STORE.put(STATE_PREFIX + id, JSON.stringify(next))
+    }
+  }
+}
+
+/** Fetches and stores a snapshot. Returns null when the fetch was too thin. */
+async function refreshPrices(env: Env): Promise<PriceSnapshot | null> {
+  const snapshot = await fetchQuotes(universe.symbols)
+
+  // A pass that got almost nothing would otherwise overwrite good prices with
+  // a near-empty one and silence every alert.
+  if (snapshot.count < universe.symbols.length / 2) {
+    console.error(`only ${snapshot.count} symbols resolved; keeping the previous snapshot`)
+    return null
+  }
+
+  await env.STORE.put(KEY_PRICES, JSON.stringify(snapshot))
+  return snapshot
+}
+
+function ageMinutes(iso: string): number {
+  return (Date.now() - new Date(iso).getTime()) / 60_000
+}
+
+function sideFor(alert: Alert, price: number): 'low' | 'high' | undefined {
+  if (typeof alert.high === 'number' && price >= alert.high) return 'high'
+  if (typeof alert.low === 'number' && price <= alert.low) return 'low'
+  return undefined
+}
+
+async function push(
+  env: Env,
+  subscription: PushSubscription,
+  payload: { title: string; body: string; tag: string; url: string },
+): Promise<Response> {
+  return sendPush(subscription, JSON.stringify(payload), {
+    publicKey: VAPID_PUBLIC_KEY,
+    privateKey: env.VAPID_PRIVATE_KEY as string,
+    subject: VAPID_SUBJECT,
+  })
+}
+
+/* ---------------------------------------------------------------- helpers */
+
+async function readPrices(env: Env): Promise<PriceSnapshot | null> {
+  const stored = await env.STORE.get(KEY_PRICES)
+  return stored ? (JSON.parse(stored) as PriceSnapshot) : null
+}
+
+/** Endpoints are long and secret-ish, so they are hashed into the key. */
+async function subscriptionId(endpoint: string): Promise<string> {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(endpoint))
+  return [...new Uint8Array(digest)]
+    .slice(0, 16)
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('')
+}
+
+function money(value: number | null): string {
+  return typeof value === 'number'
+    ? new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(value)
+    : '—'
+}
+
+/** The app is served from a different origin, so every answer needs these. */
+function cors(response: Response): Response {
+  const headers = new Headers(response.headers)
+  headers.set('access-control-allow-origin', '*')
+  headers.set('access-control-allow-methods', 'GET, POST, PUT, OPTIONS')
+  headers.set('access-control-allow-headers', 'content-type')
+  headers.set('access-control-max-age', '86400')
+  return new Response(response.body, { status: response.status, headers })
+}
