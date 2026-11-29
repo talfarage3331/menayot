@@ -263,6 +263,7 @@ src/
     alerts.ts           Threshold crossing detection                (pure)
     quotes.ts           Fetching the price feed, resolving a holding's price
     earnings.ts         Reading the Worker's calendar; date and figure text
+    search.ts           Finding a symbol by ticker or company name    (pure)
     storage.ts          localStorage, validation, v1→v2 migration
     notify.ts           Notification permission and display
     backup.ts           Export and restore the portfolio as a JSON file
@@ -283,6 +284,31 @@ src/
 `components/` only render. Keep new code in the layer where it belongs rather
 than widening `App.tsx`.
 
+## Entering a holding
+
+Nobody remembers that Nvidia trades as NVDA, so the symbol field searches.
+`searchSymbols` matches the query against both the ticker and the company
+name carried by the price feed, ranked exact-ticker, ticker-prefix,
+name-prefix, then contains. `SymbolPicker` renders the matches in the form's
+flow rather than in a floating dropdown — the sheet already scrolls, and a
+dropdown over a scrolling sheet on a phone fights the scroll.
+
+**While suggestions are showing, the form says nothing about the symbol being
+untracked and hides the manual-price field.** Mid-search that warning is not
+news, it is noise: `nvid` is not a ticker yet because the user has not
+finished choosing. Both react to `searching`, not to `!quote`.
+
+The alert bounds carry percentage buttons, which fill the field from the
+current price. "Ten percent below" is how a stop is actually thought about,
+and doing that arithmetic on a phone keypad is where someone gives up and
+leaves the field empty. They render only when there is a price to measure
+against — live, or typed in by hand.
+
+`Guide` holds the five steps of working the app, in Hebrew, inside the app.
+It opens by itself when the portfolio is empty, folds once there is one, and
+the `?` in the header reopens it and scrolls it into view. Keep it in step
+with what the app actually does; it is the only instructions anyone has.
+
 ## RTL and Hebrew
 
 The page is `dir="rtl"`. This is where bugs come from, so:
@@ -297,6 +323,11 @@ The page is `dir="rtl"`. This is where bugs come from, so:
   string, which reorder it inside a `dir="ltr"` element.
 - **No arrows in UI text.** `←` and `→` are bidi-mirrored and can render
   pointing the wrong way in an RTL paragraph. Write the word instead.
+- **Placeholders need direction too.** A `placeholder` of unknown direction
+  renders by the element's direction, not its own, so `Apple Inc.` in an
+  RTL-inheriting input paints as `.Apple Inc` — the same bug as the value,
+  and invisible to a test that only measures rendered values. The company
+  name input carries `dir="auto"` for exactly this.
 - **No invisible characters in source.** Use `\uXXXX` escapes. Scan with:
   `grep -rP '[\x{200b}-\x{200f}\x{202a}-\x{202e}\x{2066}-\x{2069}\x{feff}]' src/`
 - Touch targets at least 44px tall; this is used on phones.

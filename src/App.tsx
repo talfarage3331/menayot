@@ -18,6 +18,7 @@ import { PushSetup } from './components/PushSetup'
 import { AlertBanner } from './components/AlertBanner'
 import { BackupPanel } from './components/BackupPanel'
 import { SyncPanel } from './components/SyncPanel'
+import { Guide } from './components/Guide'
 
 /**
  * What is open on top of the list: nothing, the detail view for a position,
@@ -35,6 +36,9 @@ export default function App() {
   const { earnings } = useEarnings()
   const alerts = useAlerts(portfolio.holdings, feed.quotes)
   const [sheet, setSheet] = useState<Sheet>({ kind: 'closed' })
+  // Open on a device with nothing in it, which is exactly when the steps are
+  // wanted, and folded away once there is a portfolio to look at instead.
+  const [guideOpen, setGuideOpen] = useState(() => portfolio.holdings.length === 0)
 
   const stats = useMemo(
     () => statsForPortfolio(portfolio.holdings, feed.quotes),
@@ -83,6 +87,17 @@ export default function App() {
           isLoading={feed.isLoading}
           error={feed.error}
           onRefresh={feed.refresh}
+          onHelp={() => {
+            setGuideOpen(true)
+            // The guide sits below the list, so opening it from the header has
+            // to bring it into view or the tap looks like it did nothing.
+            requestAnimationFrame(() => {
+              document.getElementById('guide')?.scrollIntoView({
+                behavior: 'smooth',
+                block: 'center',
+              })
+            })
+          }}
         />
 
         <main className="flex flex-col gap-6">
@@ -130,6 +145,8 @@ export default function App() {
             hiding these behind "has holdings" put them out of reach at the
             only moment they matter.
           */}
+          <Guide open={guideOpen} onToggle={() => setGuideOpen((open) => !open)} />
+
           <SyncPanel holdings={portfolio.holdings} onReplace={portfolio.replaceHoldings} />
           <BackupPanel holdings={portfolio.holdings} onRestore={portfolio.replaceHoldings} />
 

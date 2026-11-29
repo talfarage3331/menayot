@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react'
 import type { Holding, HoldingDraft, Quote } from '../types'
 import { parseNumber, parseOptionalNumber, formatMoney } from '../lib/money'
+import { SymbolPicker } from './SymbolPicker'
+import { searchSymbols } from '../lib/search'
 
 type Props = {
   /** The holding being edited, or null when adding a new one. */
@@ -75,6 +77,18 @@ export function HoldingForm({ holding, quotes, onSave, onDelete, onClose }: Prop
   const typedSymbol = fields.symbol.trim().toUpperCase()
   const quote = quotes[typedSymbol]
 
+  // What the percentages are measured against: the live price when there is
+  // one, otherwise whatever price the user typed in by hand.
+  const manual = parseOptionalNumber(fields.manualPrice)
+  const currentPrice = quote?.price ?? (manual !== null && manual > 0 ? manual : null)
+
+  // Once the box holds a tracked ticker there is nothing left to choose.
+  const matches = quote ? [] : searchSymbols(fields.symbol, quotes)
+  // Mid-search, "this symbol is not tracked" is not news, it is noise: the
+  // user has not finished choosing yet. Everything that reacts to an unknown
+  // symbol waits until the suggestions are gone.
+  const searching = matches.length > 0
+
   const handleSubmit = (event: React.FormEvent) => {
     event.preventDefault()
 
@@ -147,18 +161,18 @@ export function HoldingForm({ holding, quotes, onSave, onDelete, onClose }: Prop
         </div>
 
         <div className="flex flex-col gap-3">
-          <Field label="סימול" hint="AAPL, NVDA, TEVA">
-            <input
-              dir="ltr"
-              autoFocus={!holding}
-              value={fields.symbol}
-              onChange={set('symbol')}
-              placeholder="AAPL"
-              className={inputClass}
-            />
-          </Field>
+          <SymbolPicker
+            value={fields.symbol}
+            onChange={(value) => setFields((current) => ({ ...current, symbol: value }))}
+            onPick={(symbol, name) =>
+              setFields((current) => ({ ...current, symbol, name: current.name || name }))
+            }
+            matches={matches}
+            autoFocus={!holding}
+          />
 
           {typedSymbol &&
+            !searching &&
             (quote ? (
               <p className="-mt-1 text-xs text-up">
                 במעקב אוטומטי · <span dir="auto">{quote.name}</span> · כעת{' '}
@@ -174,6 +188,7 @@ export function HoldingForm({ holding, quotes, onSave, onDelete, onClose }: Prop
 
           <Field label="שם החברה" hint="לא חובה">
             <input
+              dir="auto"
               value={fields.name}
               onChange={set('name')}
               placeholder={quote?.name || 'Apple Inc.'}
@@ -207,7 +222,7 @@ export function HoldingForm({ holding, quotes, onSave, onDelete, onClose }: Prop
             </div>
           )}
 
-          {!quote && (
+          {!quote && !searching && (
             <Field label="מחיר נוכחי ($)" hint="כי הסימול לא במעקב">
               <input
                 dir="ltr"
@@ -229,27 +244,41 @@ export function HoldingForm({ holding, quotes, onSave, onDelete, onClose }: Prop
             </p>
 
             <div className="grid grid-cols-2 gap-3">
-              <Field label="גבול תחתון ($)">
-                <input
-                  dir="ltr"
-                  inputMode="decimal"
-                  value={fields.alertLow}
-                  onChange={set('alertLow')}
-                  placeholder="140"
-                  className={inputClass}
+              <div>
+                <Field label="גבול תחתון ($)">
+                  <input
+                    dir="ltr"
+                    inputMode="decimal"
+                    value={fields.alertLow}
+                    onChange={set('alertLow')}
+                    placeholder="140"
+                    className={inputClass}
+                  />
+                </Field>
+                <Shortcuts
+                  sign="-"
+                  price={currentPrice}
+                  onPick={(value) => setFields((current) => ({ ...current, alertLow: value }))}
                 />
-              </Field>
+              </div>
 
-              <Field label="גבול עליון ($)">
-                <input
-                  dir="ltr"
-                  inputMode="decimal"
-                  value={fields.alertHigh}
-                  onChange={set('alertHigh')}
-                  placeholder="200"
-                  className={inputClass}
+              <div>
+                <Field label="גבול עליון ($)">
+                  <input
+                    dir="ltr"
+                    inputMode="decimal"
+                    value={fields.alertHigh}
+                    onChange={set('alertHigh')}
+                    placeholder="200"
+                    className={inputClass}
+                  />
+                </Field>
+                <Shortcuts
+                  sign="+"
+                  price={currentPrice}
+                  onPick={(value) => setFields((current) => ({ ...current, alertHigh: value }))}
                 />
-              </Field>
+              </div>
             </div>
           </fieldset>
         </div>
@@ -313,6 +342,49 @@ function ModeButton({
       <span className="block text-sm font-semibold">{label}</span>
       <span className="block text-xs opacity-70">{hint}</span>
     </button>
+  )
+}
+
+const STEPS = [5, 10, 15]
+
+/**
+ * One tap instead of mental arithmetic. "Ten percent below where it is now"
+ * is how people actually think about a stop, and working that out on a phone
+ * keypad is the step where someone gives up and leaves the field empty.
+ *
+ * Nothing renders without a price to measure against — a percentage of an
+ * unknown number is not a shortcut, it is a guess.
+ */
+function Shortcuts({
+  sign,
+  price,
+  onPick,
+}: {
+  sign: '-' | '+'
+  price: number | null
+  onPick: (value: string) => void
+}) {
+  if (price === null) return null
+
+  return (
+    <div className="mt-1.5 flex gap-1.5">
+      {STEPS.map((step) => {
+        const factor = sign === '-' ? 1 - step / 100 : 1 + step / 100
+        const target = Math.round(price * factor * 100) / 100
+
+        return (
+          <button
+            key={step}
+            type="button"
+            onClick={() => onPick(String(target))}
+            aria-label={`${sign === '-' ? 'פחות' : 'יותר'} ${step} אחוז, ${target} דולר`}
+            className="min-h-9 flex-1 rounded-lg bg-ink-800 text-xs font-semibold text-slate-300 ring-1 ring-ink-700 hover:bg-ink-700"
+          >
+            <span dir="ltr" className="tabular-nums">{`${sign}${step}%`}</span>
+          </button>
+        )
+      })}
+    </div>
   )
 }
 

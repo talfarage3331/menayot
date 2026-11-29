@@ -5,10 +5,11 @@ type Props = {
   isLoading: boolean
   error: string | null
   onRefresh: () => void
+  onHelp: () => void
 }
 
 /** App title plus the state of the price feed. */
-export function Header({ updatedAt, isLoading, error, onRefresh }: Props) {
+export function Header({ updatedAt, isLoading, error, onRefresh, onHelp }: Props) {
   return (
     <header className="flex items-center justify-between gap-3 pt-2 pb-5">
       <div className="flex items-center gap-2.5">
@@ -18,6 +19,16 @@ export function Header({ updatedAt, isLoading, error, onRefresh }: Props) {
           <p className="text-xs leading-tight text-slate-400">מעקב תיק השקעות</p>
         </div>
       </div>
+
+      <div className="flex items-center gap-2">
+      <button
+        type="button"
+        onClick={onHelp}
+        aria-label="איך זה עובד"
+        className="flex h-11 w-11 items-center justify-center rounded-xl bg-ink-800 text-sm font-bold text-slate-400 ring-1 ring-ink-700 transition-colors hover:bg-ink-700"
+      >
+        <span aria-hidden="true">?</span>
+      </button>
 
       <button
         type="button"
@@ -36,6 +47,7 @@ export function Header({ updatedAt, isLoading, error, onRefresh }: Props) {
           {error ?? (isLoading && !updatedAt ? 'טוען מחירים' : formatAge(updatedAt))}
         </span>
       </button>
+      </div>
     </header>
   )
 }
