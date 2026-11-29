@@ -42,7 +42,7 @@ export function UpcomingEarnings({ holdings, earnings, onSelect }: Props) {
               <button
                 type="button"
                 onClick={() => onSelect(holding)}
-                className={`flex w-full items-center justify-between gap-3 rounded-xl bg-card px-4 py-3 text-right ring-1 transition-colors hover:bg-line ${
+                className={`flex w-full items-center justify-between gap-3 rounded-xl bg-card px-4 py-3 text-right ring-1 transition-colors hover:bg-paper ${
                   isImminent ? 'ring-up/40' : 'ring-line'
                 }`}
               >

@@ -4,12 +4,11 @@ type Props = {
 }
 
 /**
- * The short version of how to work the app, inside the app.
+ * How to work the app, in five lines.
  *
- * Everything here used to live only in a chat message, which is the one place
- * a person will not have when they are standing in front of the screen
- * wondering why no notification arrived. It opens by itself on a device with
- * nothing in it, and folds away once there is a portfolio to look at.
+ * It opens by itself on a device with nothing in it, folds away once there is
+ * a portfolio, and the `?` in the header brings it back. Each step is one
+ * sentence on purpose: a paragraph here is a paragraph nobody reads.
  */
 export function Guide({ open, onToggle }: Props) {
   return (
@@ -21,48 +20,37 @@ export function Guide({ open, onToggle }: Props) {
         aria-controls="guide-body"
         className="flex min-h-12 w-full items-center gap-3 px-4 py-3 text-start"
       >
-        <span className="text-xl" aria-hidden="true">
+        <span className="text-lg" aria-hidden="true">
           💡
         </span>
-        <span className="flex-1 text-sm font-semibold text-head">
-          איך זה עובד
-        </span>
+        <span className="flex-1 text-sm font-semibold text-head">איך זה עובד</span>
         <span aria-hidden="true" className="text-muted">
           {open ? '▴' : '▾'}
         </span>
       </button>
 
       {open && (
-        <div id="guide-body" className="flex flex-col gap-3 px-4 pb-4">
+        <div id="guide-body" className="flex flex-col gap-2.5 px-4 pb-4">
           <Step n="1" title="הוספת מניה">
-            לחץ על הפלוס, וחפש לפי שם החברה או לפי הסימול. מלא כמה יחידות קנית
-            ובאיזה מחיר. רוצה לעקוב בלי להחזיק? בחר "מעקב בלבד".
+            לחץ על הפלוס וחפש לפי שם או סימול.
           </Step>
-
-          <Step n="2" title="גבול תחתון ועליון">
-            באותו חלון, למטה. ברגע שהמחיר חוצה גבול, מגיעה אליך התראה. אפשר
-            למלא רק אחד מהם, ויש כפתורי אחוזים שממלאים בשבילך.
+          <Step n="2" title="גבולות מחיר">
+            לחץ על הפס שמתחת לכל מניה, או על כפתורי האחוזים.
           </Step>
-
           <Step n="3" title="התקנה למסך הבית">
-            באייפון: כפתור השיתוף בספארי, ואז "הוספה למסך הבית". באנדרואיד:
-            תפריט שלוש הנקודות בכרום, ואז "התקנת אפליקציה".
+            אייפון: כפתור השיתוף, ואז "הוספה למסך הבית". אנדרואיד: התפריט בכרום,
+            ואז "התקנת אפליקציה".
           </Step>
-
-          <Step n="4" title="הפעלת ההתראות">
-            פתח את האפליקציה מהמסך הבית ולחץ "הפעלת התראות". לחיצה אחת, בלי
-            להזין שום דבר. באייפון זה עובד רק אחרי ההתקנה למסך הבית.
+          <Step n="4" title="הפעלת התראות">
+            פתח מהמסך הבית ולחץ "הפעלת התראות". לחיצה אחת.
           </Step>
-
           <Step n="5" title="מכשיר נוסף">
-            "סנכרון בין מכשירים" ייצר לך קוד. הזן את אותו קוד במכשיר השני,
-            והתיק עובר אליו.
+            קוד מתוך "סנכרון בין מכשירים".
           </Step>
 
           <p className="mt-1 border-t border-line pt-3 text-xs leading-relaxed text-muted">
-            המחירים מתעדכנים לבד כל שתי דקות בשעות המסחר, והתראה מגיעה תוך
-            דקה-שתיים מרגע החציה. התיק נשמר במכשיר שלך בלבד, אז כדאי לייצא
-            גיבוי מדי פעם.
+            המחירים מתעדכנים לבד כל שתי דקות בשעות המסחר, וההתראה מגיעה תוך
+            דקה-שתיים.
           </p>
         </div>
       )}
@@ -81,7 +69,7 @@ function Step({ n, title, children }: { n: string; title: string; children: Reac
         {n}
       </span>
       <p className="min-w-0 flex-1 text-sm leading-relaxed text-body">
-        <span className="font-semibold text-sub">{title}</span>
+        <span className="font-semibold text-head">{title}</span>
         {' — '}
         {children}
       </p>

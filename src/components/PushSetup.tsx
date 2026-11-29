@@ -73,11 +73,7 @@ export function PushSetup({ holdings }: Props) {
     return (
       <Shell>
         <Title>התראות לטלפון סגור</Title>
-        <Body>
-          באייפון זה עובד רק אחרי שמוסיפים את האפליקציה למסך הבית: כפתור
-          השיתוף בספארי, ואז "הוספה למסך הבית". פתח אותה משם ותמצא כאן את
-          ההפעלה.
-        </Body>
+        <Body>באייפון: כפתור השיתוף בספארי, "הוספה למסך הבית", ופתח משם.</Body>
       </Shell>
     )
   }
@@ -106,8 +102,8 @@ export function PushSetup({ holdings }: Props) {
         <>
           <Body>
             {isIos && !isStandalone
-              ? 'קודם הוסף את האפליקציה למסך הבית, אחרת האייפון לא ישלח התראות.'
-              : 'נודיע לך גם כשהאפליקציה סגורה לגמרי, לפי הגבולות שהגדרת. לחיצה אחת וזהו.'}
+              ? 'באייפון צריך קודם להוסיף את האפליקציה למסך הבית.'
+              : 'התראה לטלפון גם כשהאפליקציה סגורה.'}
           </Body>
           <button
             type="button"
@@ -129,15 +125,13 @@ export function PushSetup({ holdings }: Props) {
         <>
           <Body>
             {alertCount === 0
-              ? 'ההתראות פעילות, אבל עוד לא הגדרת אף גבול מחיר — אז אין על מה להתריע. פתח מניה והגדר גבול עליון או תחתון.'
-              : `ההתראות פעילות. ${alertCount} ${
-                  alertCount === 1 ? 'גבול מחיר במעקב' : 'גבולות מחיר במעקב'
-                }, ומתעדכנים לבד כשתשנה אותם.`}
+              ? 'פעיל. עוד לא הגדרת גבולות — לחץ על הפס שמתחת למניה.'
+              : `פעיל · ${alertCount} ${alertCount === 1 ? 'גבול במעקב' : 'גבולות במעקב'}`}
           </Body>
           <div className="mt-3 flex flex-wrap gap-2">
             <button
               type="button"
-              onClick={() => run(sendTestPush, 'נשלחה התראת בדיקה. היא אמורה להופיע תוך שניות.')}
+              onClick={() => run(sendTestPush, 'נשלח. ההתראה תופיע תוך שניות.')}
               disabled={busy}
               className="h-11 rounded-lg bg-line px-4 text-sm font-semibold text-sub ring-1 ring-line-strong disabled:opacity-60"
             >
@@ -180,13 +174,13 @@ function explain(caught: unknown): string {
   const lower = raw.toLowerCase()
 
   if (lower.includes('permission') || raw.includes('לא אישרת')) {
-    return 'הדפדפן לא נתן הרשאה להתראות. באייפון זה קורה כשהאפליקציה לא הותקנה למסך הבית; בדפדפן רגיל אפשר לבדוק את הרשאות האתר בהגדרות.'
+    return 'הדפדפן לא נתן הרשאה. באייפון: הוסף קודם למסך הבית. אחרת: בדוק את הרשאות האתר בהגדרות.'
   }
   if (lower.includes('not supported') || lower.includes('unsupported')) {
     return 'הדפדפן הזה לא תומך בהתראות פוש.'
   }
   if (lower.includes('abort') || lower.includes('network') || lower.includes('failed to fetch')) {
-    return 'אין כרגע חיבור לשרת ההתראות. נסה שוב בעוד רגע.'
+    return 'אין חיבור לשרת. נסה שוב בעוד רגע.'
   }
   return raw
 }

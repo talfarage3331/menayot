@@ -284,6 +284,32 @@ src/
 `components/` only render. Keep new code in the layer where it belongs rather
 than widening `App.tsx`.
 
+## Less text, more picture
+
+The owner asked for this in so many words, and it is the standing rule for
+new work: **say it with a drawing or a number, not a paragraph.** Concretely:
+
+- Every holding row carries an **alert band** — a track with the price
+  marked between the two bounds. Three numbers and the arithmetic between
+  them become one glance. `bandGeometry` in `lib/alerts.ts` computes the
+  positions; the track's ends are the outermost of the bounds and the price,
+  padded, so a price that has run past a threshold still paints inside the
+  track with the crossing visible. A one-sided band works the same way: with
+  only a floor, the safe region runs to the right-hand edge.
+- **Tapping that band opens `AlertSheet`** — the two bounds and nothing else.
+  Changing a threshold used to take four taps through the detail view and the
+  full edit form, past quantity and purchase price that were not changing.
+  This is the thing people open the app to do; keep it one tap.
+- **Sync, backup and the guide live in `Panel`**, closed by default, one line
+  each when shut. They are explanation that matters once and then sits on the
+  main screen forever, pushing the holdings off the bottom. The backup panel
+  opens itself only when it has a real warning.
+- Copy is one sentence per idea. If a second sentence is only restating the
+  first in more words, cut it.
+
+When adding to a screen, ask what it pushes down. The holdings are the
+reason anyone opened the app.
+
 ## Entering a holding
 
 Nobody remembers that Nvidia trades as NVDA, so the symbol field searches.
@@ -352,6 +378,10 @@ The page is `dir="rtl"`. This is where bugs come from, so:
   string, which reorder it inside a `dir="ltr"` element.
 - **No arrows in UI text.** `←` and `→` are bidi-mirrored and can render
   pointing the wrong way in an RTL paragraph. Write the word instead.
+- **A number line runs left to right, against the page.** The alert band and
+  the range bars put the low on the left and the high on the right, inside a
+  `dir="ltr"` wrapper. Following the page's RTL flow would mirror them, and
+  anyone used to a chart would read the band backwards.
 - **Placeholders need direction too.** A `placeholder` of unknown direction
   renders by the element's direction, not its own, so `Apple Inc.` in an
   RTL-inheriting input paints as `.Apple Inc` — the same bug as the value,

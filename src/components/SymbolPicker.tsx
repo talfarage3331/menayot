@@ -50,7 +50,7 @@ export function SymbolPicker({ value, onChange, onPick, matches, autoFocus }: Pr
               <button
                 type="button"
                 onClick={() => onPick(match.symbol, match.name)}
-                className="flex min-h-11 w-full items-center gap-3 rounded-xl bg-card px-3 py-2 text-start ring-1 ring-line hover:bg-line"
+                className="flex min-h-11 w-full items-center gap-3 rounded-xl bg-card px-3 py-2 text-start ring-1 ring-line hover:bg-paper"
               >
                 <span
                   dir="ltr"

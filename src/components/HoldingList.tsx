@@ -10,6 +10,7 @@ type Props = {
   quotes: Record<string, Quote>
   earnings: Record<string, EarningsEntry>
   onSelect: (holding: Holding) => void
+  onEditAlerts: (holding: Holding) => void
 }
 
 /**
@@ -23,6 +24,7 @@ export function HoldingList({
   quotes,
   earnings,
   onSelect,
+  onEditAlerts,
 }: Props) {
   if (holdings.length === 0) return null
 
@@ -48,6 +50,7 @@ export function HoldingList({
             quotes={quotes}
             earnings={earnings[holding.symbol]}
             onSelect={onSelect}
+            onEditAlerts={onEditAlerts}
           />
         ))}
       </ul>

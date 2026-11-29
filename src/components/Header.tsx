@@ -25,7 +25,7 @@ export function Header({ updatedAt, isLoading, error, onRefresh, onHelp }: Props
         type="button"
         onClick={onHelp}
         aria-label="איך זה עובד"
-        className="flex h-11 w-11 items-center justify-center rounded-xl bg-card text-sm font-bold text-body ring-1 ring-line transition-colors hover:bg-line"
+        className="flex h-11 w-11 items-center justify-center rounded-xl bg-card text-sm font-bold text-body ring-1 ring-line transition-colors hover:bg-paper"
       >
         <span aria-hidden="true">?</span>
       </button>
@@ -34,7 +34,7 @@ export function Header({ updatedAt, isLoading, error, onRefresh, onHelp }: Props
         type="button"
         onClick={onRefresh}
         disabled={isLoading}
-        className="flex min-h-11 items-center gap-2 rounded-xl bg-card px-3 text-xs ring-1 ring-line transition-colors hover:bg-line disabled:opacity-60"
+        className="flex min-h-11 items-center gap-2 rounded-xl bg-card px-3 text-xs ring-1 ring-line transition-colors hover:bg-paper disabled:opacity-60"
       >
         <span className={isLoading ? 'animate-spin' : ''} aria-hidden="true">
           ⟳

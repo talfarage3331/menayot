@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { Holding } from '../types'
+import { Panel } from './Panel'
 import {
   currentCode,
   downloadPortfolio,
@@ -92,7 +93,7 @@ export function SyncPanel({ holdings, onReplace }: Props) {
       setCode(typed)
       setEntering(false)
       setEntry('')
-      setStatus(`נטענו ${pulled.length} אחזקות מהשרת`)
+      setStatus(`נטענו ${pulled.length} אחזקות`)
     })
 
   const stop = () => {
@@ -113,14 +114,12 @@ export function SyncPanel({ holdings, onReplace }: Props) {
   }
 
   return (
-    <section className="rounded-2xl bg-card p-4 ring-1 ring-line">
-      <h2 className="text-sm font-semibold text-head">סנכרון בין מכשירים</h2>
+    <Panel icon="🔗" title="סנכרון בין מכשירים" status={code ? 'פעיל' : 'כבוי'}>
 
       {!code && !entering && (
         <>
-          <p className="mt-1 text-xs leading-relaxed text-body">
-            שמירת התיק בשרת תחת קוד אקראי, כדי שאותן אחזקות ייפתחו גם בטלפון
-            אחר או במחשב. בלי מייל ובלי סיסמה.
+          <p className="text-xs leading-relaxed text-body">
+            אותו תיק בכמה מכשירים, דרך קוד. בלי הרשמה.
           </p>
           <div className="mt-3 flex flex-wrap gap-2">
             <button
@@ -144,8 +143,8 @@ export function SyncPanel({ holdings, onReplace }: Props) {
 
       {entering && (
         <>
-          <p className="mt-1 text-xs leading-relaxed text-body">
-            הזן את הקוד מהמכשיר השני. התיק שבמכשיר הזה יוחלף במה שנשמר שם.
+          <p className="text-xs leading-relaxed text-body">
+            הזן את הקוד מהמכשיר השני. התיק שכאן יוחלף.
           </p>
           <input
             dir="ltr"
@@ -181,9 +180,8 @@ export function SyncPanel({ holdings, onReplace }: Props) {
 
       {code && (
         <>
-          <p className="mt-1 text-xs leading-relaxed text-body">
-            התיק נשמר בשרת ומתעדכן לבד. במכשיר אחר, פתח את האפליקציה, בחר
-            "יש לי כבר קוד" והזן את זה:
+          <p className="text-xs leading-relaxed text-body">
+            במכשיר השני בחר "יש לי כבר קוד" והזן:
           </p>
           <p
             dir="ltr"
@@ -192,8 +190,7 @@ export function SyncPanel({ holdings, onReplace }: Props) {
             {formatCode(code)}
           </p>
           <p className="mt-2 text-xs leading-relaxed text-muted">
-            מי שמחזיק את הקוד יכול לראות את התיק ולשנות אותו. שמור עליו כמו על
-            סיסמה.
+            הקוד הוא כמו סיסמה. מי שמחזיק בו רואה את התיק ויכול לשנות אותו.
           </p>
           <div className="mt-3 flex flex-wrap gap-2">
             <button
@@ -220,6 +217,6 @@ export function SyncPanel({ holdings, onReplace }: Props) {
           {error}
         </p>
       )}
-    </section>
+    </Panel>
   )
 }

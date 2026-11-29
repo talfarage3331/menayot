@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { Holding } from '../types'
+import { Panel } from './Panel'
 import { describeBackup, downloadBackup, parseBackup } from '../lib/backup'
 import {
   backupIsOverdue,
@@ -71,23 +72,25 @@ export function BackupPanel({ holdings, onRestore }: Props) {
   }
 
   return (
-    <section className="rounded-2xl bg-card p-4 ring-1 ring-line">
-      <h2 className="text-sm font-semibold text-head">גיבוי התיק</h2>
-      <p className="mt-1 text-xs leading-relaxed text-body">
-        התיק נשמר רק בדפדפן הזה. ניקוי היסטוריית הגלישה ימחק אותו. שמירה לקובץ
-        היא הדרך היחידה לשחזר אותו אחר כך, או להעביר אותו למכשיר אחר.
+    <Panel
+      icon="💾"
+      title="גיבוי התיק"
+      status={overdue ? 'עוד לא גובה' : undefined}
+      defaultOpen={overdue}
+    >
+      <p className="text-xs leading-relaxed text-body">
+        התיק נשמר רק במכשיר הזה. ניקוי הדפדפן ימחק אותו.
       </p>
 
       {persisted === false && (
         <p className="mt-2 text-xs leading-relaxed text-muted">
-          הדפדפן לא התחייב לשמור את הנתונים אם ייגמר מקום במכשיר. הוספה למסך
-          הבית בדרך כלל פותרת את זה. בכל מקרה, כדאי להחזיק קובץ גיבוי.
+          הדפדפן עלול למחוק את הנתונים אם ייגמר מקום. הוספה למסך הבית פותרת זאת.
         </p>
       )}
 
       {overdue && (
         <p className="mt-2 rounded-lg bg-amber-100 px-3 py-2 text-xs leading-relaxed text-amber-800">
-          עוד לא שמרת קובץ גיבוי. אם תנקה את הדפדפן או תחליף מכשיר, התיק יאבד.
+          עוד לא שמרת גיבוי.
         </p>
       )}
 
@@ -127,7 +130,7 @@ export function BackupPanel({ holdings, onRestore }: Props) {
       {pending && (
         <div className="mt-3 rounded-xl bg-card p-3 ring-1 ring-amber-300">
           <p className="text-sm text-sub">
-            {pending.description}. השחזור יחליף את כל התיק הנוכחי.
+            {pending.description}. התיק הנוכחי יוחלף.
           </p>
           <div className="mt-3 flex gap-2.5">
             <button
@@ -151,6 +154,6 @@ export function BackupPanel({ holdings, onRestore }: Props) {
           </div>
         </div>
       )}
-    </section>
+    </Panel>
   )
 }

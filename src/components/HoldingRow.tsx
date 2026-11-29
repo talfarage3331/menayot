@@ -1,22 +1,28 @@
 import type { EarningsEntry, Holding, Quote } from '../types'
 import { statsForHolding } from '../lib/portfolio'
 import { isLive } from '../lib/quotes'
-import { hasAlerts, sideFor } from '../lib/alerts'
+import { sideFor } from '../lib/alerts'
 import { formatMoney, formatNumber, formatSignedPercent } from '../lib/money'
 import { daysUntil } from '../lib/earnings'
+import { AlertBand } from './AlertBand'
 
 type Props = {
   holding: Holding
   quotes: Record<string, Quote>
   earnings: EarningsEntry | undefined
   onSelect: (holding: Holding) => void
+  onEditAlerts: (holding: Holding) => void
 }
 
 /** A report this close is worth flagging on the row itself. */
 const IMMINENT_DAYS = 7
 
-/** One position in the list. Tapping it opens the detail sheet. */
-export function HoldingRow({ holding, quotes, earnings, onSelect }: Props) {
+/**
+ * One position. The top half opens the full detail; the band underneath
+ * shows where the price sits between the alert bounds and opens the quick
+ * editor for them, which is the thing people come back to change.
+ */
+export function HoldingRow({ holding, quotes, earnings, onSelect, onEditAlerts }: Props) {
   const quote = quotes[holding.symbol]
   const stats = statsForHolding(holding, quotes)
   const live = isLive(holding, quotes)
@@ -33,34 +39,23 @@ export function HoldingRow({ holding, quotes, earnings, onSelect }: Props) {
     Number.isFinite(earningsDays) && earningsDays >= 0 && earningsDays <= IMMINENT_DAYS
 
   return (
-    <li>
+    <li
+      className={`overflow-hidden rounded-2xl bg-card ring-1 ${
+        breachedSide ? 'ring-amber-400' : 'ring-line'
+      }`}
+    >
       <button
         type="button"
         onClick={() => onSelect(holding)}
-        className={`flex w-full items-center justify-between gap-3 rounded-2xl bg-card p-4 text-right ring-1 transition-colors hover:bg-line active:bg-line ${
-          breachedSide ? 'ring-amber-400' : 'ring-line'
-        }`}
+        className="flex w-full items-center justify-between gap-3 p-4 text-right hover:bg-paper"
       >
         <div className="min-w-0">
           <p className="flex items-center gap-1.5">
             <span dir="ltr" className="text-base font-bold text-head">
               {holding.symbol}
             </span>
-            {hasAlerts(holding) && (
-              <span
-                aria-label={breachedSide ? 'התראה נחצתה' : 'הוגדרה התראה'}
-                title={breachedSide ? 'התראה נחצתה' : 'הוגדרה התראה'}
-                className={breachedSide ? 'text-amber-600' : 'text-muted'}
-              >
-                🔔
-              </span>
-            )}
             {earningsSoon && (
-              <span
-                aria-label="דוח כספי קרוב"
-                title="דוח כספי קרוב"
-                className="text-body"
-              >
+              <span aria-label="דוח כספי קרוב" title="דוח כספי קרוב" className="text-body">
                 📅
               </span>
             )}
@@ -76,9 +71,7 @@ export function HoldingRow({ holding, quotes, earnings, onSelect }: Props) {
               : `${formatNumber(holding.quantity)} × ${formatMoney(stats.price)}`}
           </p>
 
-          {!live && (
-            <p className="mt-1 text-xs text-muted">מחיר ידני — לא במעקב אוטומטי</p>
-          )}
+          {!live && <p className="mt-1 text-xs text-muted">מחיר ידני</p>}
         </div>
 
         <div className="shrink-0 text-left">
@@ -107,6 +100,14 @@ export function HoldingRow({ holding, quotes, earnings, onSelect }: Props) {
           )}
         </div>
       </button>
+
+      <AlertBand
+        price={stats.price}
+        low={holding.alertLow}
+        high={holding.alertHigh}
+        breached={breachedSide}
+        onEdit={() => onEditAlerts(holding)}
+      />
     </li>
   )
 }

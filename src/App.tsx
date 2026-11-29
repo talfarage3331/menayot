@@ -19,6 +19,8 @@ import { AlertBanner } from './components/AlertBanner'
 import { BackupPanel } from './components/BackupPanel'
 import { SyncPanel } from './components/SyncPanel'
 import { Guide } from './components/Guide'
+import { AlertSheet } from './components/AlertSheet'
+import { priceFor } from './lib/quotes'
 
 /**
  * What is open on top of the list: nothing, the detail view for a position,
@@ -29,6 +31,7 @@ type Sheet =
   | { kind: 'detail'; holding: Holding }
   | { kind: 'new' }
   | { kind: 'edit'; holding: Holding }
+  | { kind: 'alerts'; holding: Holding }
 
 export default function App() {
   const portfolio = usePortfolio()
@@ -78,6 +81,7 @@ export default function App() {
 
   const hasAnything = portfolio.holdings.length > 0
   const openDetail = (holding: Holding) => setSheet({ kind: 'detail', holding })
+  const openAlerts = (holding: Holding) => setSheet({ kind: 'alerts', holding })
 
   return (
     <div className="min-h-dvh bg-paper">
@@ -114,6 +118,7 @@ export default function App() {
                 quotes={feed.quotes}
                 earnings={earnings}
                 onSelect={openDetail}
+                onEditAlerts={openAlerts}
               />
 
               <HoldingList
@@ -123,6 +128,7 @@ export default function App() {
                 quotes={feed.quotes}
                 earnings={earnings}
                 onSelect={openDetail}
+                onEditAlerts={openAlerts}
               />
 
               <UpcomingEarnings
@@ -172,6 +178,19 @@ export default function App() {
           quotes={feed.quotes}
           earnings={earnings[sheet.holding.symbol]}
           onEdit={() => setSheet({ kind: 'edit', holding: sheet.holding })}
+          onClose={() => setSheet({ kind: 'closed' })}
+        />
+      )}
+
+      {sheet.kind === 'alerts' && (
+        <AlertSheet
+          key={sheet.holding.id}
+          holding={sheet.holding}
+          price={priceFor(sheet.holding, feed.quotes)}
+          onSave={(alertLow, alertHigh) => {
+            portfolio.updateHolding(sheet.holding.id, { ...sheet.holding, alertLow, alertHigh })
+            setSheet({ kind: 'closed' })
+          }}
           onClose={() => setSheet({ kind: 'closed' })}
         />
       )}

@@ -3,6 +3,7 @@ import type { Holding, HoldingDraft, Quote } from '../types'
 import { parseNumber, parseOptionalNumber, formatMoney } from '../lib/money'
 import { SymbolPicker } from './SymbolPicker'
 import { searchSymbols } from '../lib/search'
+import { PercentButtons } from './PercentButtons'
 
 type Props = {
   /** The holding being edited, or null when adding a new one. */
@@ -99,16 +100,16 @@ export function HoldingForm({ holding, quotes, onSave, onDelete, onClose }: Prop
     const alertLow = parseOptionalNumber(fields.alertLow)
     const alertHigh = parseOptionalNumber(fields.alertHigh)
 
-    if (!symbol) return setError('צריך להזין סימול, למשל AAPL')
+    if (!symbol) return setError('בחר מניה')
     if (mode === 'own' && quantity <= 0) {
-      return setError('הכמות צריכה להיות גדולה מאפס, או שתעבור למעקב בלבד')
+      return setError('הכמות צריכה להיות גדולה מאפס, או עבור למעקב בלבד')
     }
     if (buyPrice < 0) return setError('מחיר הקנייה לא יכול להיות שלילי')
     if (alertLow !== null && alertHigh !== null && alertLow >= alertHigh) {
       return setError('הגבול התחתון צריך להיות נמוך מהגבול העליון')
     }
     if (mode === 'watch' && alertLow === null && alertHigh === null && !quote) {
-      return setError('למעקב בלבד כדאי להגדיר לפחות גבול אחד, אחרת אין מה להתריע')
+      return setError('הגדר לפחות גבול אחד, אחרת אין על מה להתריע')
     }
 
     onSave({
@@ -182,7 +183,7 @@ export function HoldingForm({ holding, quotes, onSave, onDelete, onClose }: Prop
               </p>
             ) : (
               <p className="-mt-1 text-xs text-muted">
-                הסימול הזה לא במעקב האוטומטי — תוכל להזין מחיר ידנית למטה.
+                לא במעקב אוטומטי — הזן מחיר ידנית.
               </p>
             ))}
 
@@ -240,7 +241,7 @@ export function HoldingForm({ holding, quotes, onSave, onDelete, onClose }: Prop
               התראות מחיר
             </legend>
             <p className="mb-3 text-xs leading-relaxed text-muted">
-              נודיע לך ברגע שהמחיר יחצה אחד מהגבולות. אפשר למלא רק אחד מהם.
+              התראה כשהמחיר חוצה גבול. אפשר למלא רק אחד.
             </p>
 
             <div className="grid grid-cols-2 gap-3">
@@ -255,7 +256,7 @@ export function HoldingForm({ holding, quotes, onSave, onDelete, onClose }: Prop
                     className={inputClass}
                   />
                 </Field>
-                <Shortcuts
+                <PercentButtons
                   sign="-"
                   price={currentPrice}
                   onPick={(value) => setFields((current) => ({ ...current, alertLow: value }))}
@@ -273,7 +274,7 @@ export function HoldingForm({ holding, quotes, onSave, onDelete, onClose }: Prop
                     className={inputClass}
                   />
                 </Field>
-                <Shortcuts
+                <PercentButtons
                   sign="+"
                   price={currentPrice}
                   onPick={(value) => setFields((current) => ({ ...current, alertHigh: value }))}
@@ -342,49 +343,6 @@ function ModeButton({
       <span className="block text-sm font-semibold">{label}</span>
       <span className="block text-xs opacity-70">{hint}</span>
     </button>
-  )
-}
-
-const STEPS = [5, 10, 15]
-
-/**
- * One tap instead of mental arithmetic. "Ten percent below where it is now"
- * is how people actually think about a stop, and working that out on a phone
- * keypad is the step where someone gives up and leaves the field empty.
- *
- * Nothing renders without a price to measure against — a percentage of an
- * unknown number is not a shortcut, it is a guess.
- */
-function Shortcuts({
-  sign,
-  price,
-  onPick,
-}: {
-  sign: '-' | '+'
-  price: number | null
-  onPick: (value: string) => void
-}) {
-  if (price === null) return null
-
-  return (
-    <div className="mt-1.5 flex gap-1.5">
-      {STEPS.map((step) => {
-        const factor = sign === '-' ? 1 - step / 100 : 1 + step / 100
-        const target = Math.round(price * factor * 100) / 100
-
-        return (
-          <button
-            key={step}
-            type="button"
-            onClick={() => onPick(String(target))}
-            aria-label={`${sign === '-' ? 'פחות' : 'יותר'} ${step} אחוז, ${target} דולר`}
-            className="min-h-9 flex-1 rounded-lg bg-card text-xs font-semibold text-sub ring-1 ring-line hover:bg-line"
-          >
-            <span dir="ltr" className="tabular-nums">{`${sign}${step}%`}</span>
-          </button>
-        )
-      })}
-    </div>
   )
 }
 
