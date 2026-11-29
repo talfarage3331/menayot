@@ -13,7 +13,7 @@ type Props = {
  */
 export function Guide({ open, onToggle }: Props) {
   return (
-    <section id="guide" className="rounded-2xl bg-ink-800 ring-1 ring-ink-700">
+    <section id="guide" className="rounded-2xl bg-card ring-1 ring-line">
       <button
         type="button"
         onClick={onToggle}
@@ -24,10 +24,10 @@ export function Guide({ open, onToggle }: Props) {
         <span className="text-xl" aria-hidden="true">
           💡
         </span>
-        <span className="flex-1 text-sm font-semibold text-slate-100">
+        <span className="flex-1 text-sm font-semibold text-head">
           איך זה עובד
         </span>
-        <span aria-hidden="true" className="text-slate-500">
+        <span aria-hidden="true" className="text-muted">
           {open ? '▴' : '▾'}
         </span>
       </button>
@@ -59,7 +59,7 @@ export function Guide({ open, onToggle }: Props) {
             והתיק עובר אליו.
           </Step>
 
-          <p className="mt-1 border-t border-ink-700 pt-3 text-xs leading-relaxed text-slate-500">
+          <p className="mt-1 border-t border-line pt-3 text-xs leading-relaxed text-muted">
             המחירים מתעדכנים לבד כל שתי דקות בשעות המסחר, והתראה מגיעה תוך
             דקה-שתיים מרגע החציה. התיק נשמר במכשיר שלך בלבד, אז כדאי לייצא
             גיבוי מדי פעם.
@@ -76,12 +76,12 @@ function Step({ n, title, children }: { n: string; title: string; children: Reac
       <span
         dir="ltr"
         aria-hidden="true"
-        className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-ink-700 text-xs font-bold text-slate-200 tabular-nums"
+        className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-line text-xs font-bold text-sub tabular-nums"
       >
         {n}
       </span>
-      <p className="min-w-0 flex-1 text-sm leading-relaxed text-slate-400">
-        <span className="font-semibold text-slate-200">{title}</span>
+      <p className="min-w-0 flex-1 text-sm leading-relaxed text-body">
+        <span className="font-semibold text-sub">{title}</span>
         {' — '}
         {children}
       </p>

@@ -18,9 +18,9 @@ export function Allocation({ stats }: Props) {
 
   return (
     <section>
-      <h2 className="mb-3 text-sm font-semibold text-slate-400">התפלגות התיק</h2>
+      <h2 className="mb-3 text-sm font-semibold text-body">התפלגות התיק</h2>
 
-      <div className="flex h-3 overflow-hidden rounded-full bg-ink-800 ring-1 ring-ink-700">
+      <div className="flex h-3 overflow-hidden rounded-full bg-card ring-1 ring-line">
         {slices.map((slice, index) => (
           <div
             key={slice.holding.id}
@@ -41,13 +41,13 @@ export function Allocation({ stats }: Props) {
               className="h-2.5 w-2.5 shrink-0 rounded-full"
               style={{ backgroundColor: SLICE_COLORS[index % SLICE_COLORS.length] }}
             />
-            <span dir="ltr" className="font-semibold text-slate-200">
+            <span dir="ltr" className="font-semibold text-sub">
               {slice.holding.symbol}
             </span>
-            <span className="ms-auto tabular-nums text-slate-400">
+            <span className="ms-auto tabular-nums text-body">
               {formatPercent(slice.share)}
             </span>
-            <span dir="ltr" className="w-24 text-left tabular-nums text-slate-300">
+            <span dir="ltr" className="w-24 text-left tabular-nums text-sub">
               {formatMoney(slice.value)}
             </span>
           </li>

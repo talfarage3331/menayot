@@ -30,7 +30,7 @@ export function UpcomingEarnings({ holdings, earnings, onSelect }: Props) {
 
   return (
     <section>
-      <h2 className="mb-3 text-sm font-semibold text-slate-400">דוחות כספיים קרובים</h2>
+      <h2 className="mb-3 text-sm font-semibold text-body">דוחות כספיים קרובים</h2>
 
       <ul className="flex flex-col gap-2">
         {upcoming.map(({ holding, entry }) => {
@@ -42,15 +42,15 @@ export function UpcomingEarnings({ holdings, earnings, onSelect }: Props) {
               <button
                 type="button"
                 onClick={() => onSelect(holding)}
-                className={`flex w-full items-center justify-between gap-3 rounded-xl bg-ink-800 px-4 py-3 text-right ring-1 transition-colors hover:bg-ink-700 ${
-                  isImminent ? 'ring-up/40' : 'ring-ink-700'
+                className={`flex w-full items-center justify-between gap-3 rounded-xl bg-card px-4 py-3 text-right ring-1 transition-colors hover:bg-line ${
+                  isImminent ? 'ring-up/40' : 'ring-line'
                 }`}
               >
                 <div className="min-w-0">
-                  <p dir="ltr" className="text-right text-sm font-bold text-slate-100">
+                  <p dir="ltr" className="text-right text-sm font-bold text-head">
                     {holding.symbol}
                   </p>
-                  <p dir="auto" className="truncate text-xs text-slate-400">
+                  <p dir="auto" className="truncate text-xs text-body">
                     {holding.name || 'ללא שם'}
                   </p>
                 </div>
@@ -58,12 +58,12 @@ export function UpcomingEarnings({ holdings, earnings, onSelect }: Props) {
                 <div className="shrink-0 text-left">
                   <p
                     className={`text-sm font-semibold ${
-                      isImminent ? 'text-up' : 'text-slate-200'
+                      isImminent ? 'text-up' : 'text-sub'
                     }`}
                   >
                     {formatCountdown(entry.date)}
                   </p>
-                  <p dir="auto" className="text-xs text-slate-500">
+                  <p dir="auto" className="text-xs text-muted">
                     {formatReportDate(entry.date)}
                   </p>
                 </div>

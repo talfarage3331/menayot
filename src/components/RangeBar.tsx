@@ -23,23 +23,23 @@ export function RangeBar({ label, low, high, price }: Props) {
 
   return (
     <div>
-      <p className="mb-1.5 text-xs text-slate-400">{label}</p>
+      <p className="mb-1.5 text-xs text-body">{label}</p>
 
-      <div dir="ltr" className="relative h-1.5 rounded-full bg-ink-700">
+      <div dir="ltr" className="relative h-1.5 rounded-full bg-line">
         <div
           className="absolute inset-y-0 start-0 rounded-full bg-gradient-to-r from-down/50 to-up/50"
           style={{ width: '100%' }}
         />
         <div
-          className="absolute top-1/2 h-3.5 w-3.5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-ink-900 bg-slate-100"
+          className="absolute top-1/2 h-3.5 w-3.5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-white bg-head"
           style={{ left: `${position * 100}%` }}
           aria-hidden="true"
         />
       </div>
 
-      <div dir="ltr" className="mt-1.5 flex justify-between text-xs tabular-nums text-slate-500">
+      <div dir="ltr" className="mt-1.5 flex justify-between text-xs tabular-nums text-muted">
         <span>{formatMoney(low as number)}</span>
-        <span className="font-semibold text-slate-300">{formatMoney(price)}</span>
+        <span className="font-semibold text-sub">{formatMoney(price)}</span>
         <span>{formatMoney(high as number)}</span>
       </div>
     </div>

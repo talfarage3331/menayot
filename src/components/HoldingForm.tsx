@@ -128,23 +128,23 @@ export function HoldingForm({ holding, quotes, onSave, onDelete, onClose }: Prop
         type="button"
         aria-label="סגירה"
         onClick={onClose}
-        className="absolute inset-0 bg-black/70 backdrop-blur-sm"
+        className="absolute inset-0 bg-slate-900/40 backdrop-blur-sm"
       />
 
       <form
         onSubmit={handleSubmit}
-        className="relative max-h-[92dvh] w-full max-w-md overflow-y-auto rounded-t-3xl bg-ink-900 p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] ring-1 ring-ink-700 sm:rounded-3xl"
+        className="relative max-h-[92dvh] w-full max-w-md overflow-y-auto rounded-t-3xl bg-card p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] ring-1 ring-line sm:rounded-3xl"
       >
-        <div className="mx-auto mb-4 h-1 w-10 rounded-full bg-ink-600 sm:hidden" />
+        <div className="mx-auto mb-4 h-1 w-10 rounded-full bg-line-strong sm:hidden" />
 
-        <h2 className="mb-4 text-lg font-bold text-slate-100">
+        <h2 className="mb-4 text-lg font-bold text-head">
           {holding ? 'עריכת מניה' : 'הוספת מניה'}
         </h2>
 
         <div
           role="group"
           aria-label="סוג הרשומה"
-          className="mb-4 flex rounded-xl bg-ink-800 p-1 ring-1 ring-ink-700"
+          className="mb-4 flex rounded-xl bg-card p-1 ring-1 ring-line"
         >
           <ModeButton
             active={mode === 'own'}
@@ -181,7 +181,7 @@ export function HoldingForm({ holding, quotes, onSave, onDelete, onClose }: Prop
                 </span>
               </p>
             ) : (
-              <p className="-mt-1 text-xs text-slate-500">
+              <p className="-mt-1 text-xs text-muted">
                 הסימול הזה לא במעקב האוטומטי — תוכל להזין מחיר ידנית למטה.
               </p>
             ))}
@@ -235,11 +235,11 @@ export function HoldingForm({ holding, quotes, onSave, onDelete, onClose }: Prop
             </Field>
           )}
 
-          <fieldset className="mt-1 rounded-xl border border-ink-700 p-3">
-            <legend className="px-1.5 text-sm font-semibold text-slate-300">
+          <fieldset className="mt-1 rounded-xl border border-line p-3">
+            <legend className="px-1.5 text-sm font-semibold text-sub">
               התראות מחיר
             </legend>
-            <p className="mb-3 text-xs leading-relaxed text-slate-500">
+            <p className="mb-3 text-xs leading-relaxed text-muted">
               נודיע לך ברגע שהמחיר יחצה אחד מהגבולות. אפשר למלא רק אחד מהם.
             </p>
 
@@ -293,11 +293,11 @@ export function HoldingForm({ holding, quotes, onSave, onDelete, onClose }: Prop
           <button
             type="button"
             onClick={onClose}
-            className="h-12 flex-1 rounded-xl bg-ink-800 font-semibold text-slate-300 ring-1 ring-ink-700"
+            className="h-12 flex-1 rounded-xl bg-card font-semibold text-sub ring-1 ring-line"
           >
             ביטול
           </button>
-          <button type="submit" className="h-12 flex-[2] rounded-xl bg-up font-bold text-ink-950">
+          <button type="submit" className="h-12 flex-[2] rounded-xl bg-up font-bold text-white">
             שמירה
           </button>
         </div>
@@ -317,7 +317,7 @@ export function HoldingForm({ holding, quotes, onSave, onDelete, onClose }: Prop
 }
 
 const inputClass =
-  'h-12 w-full rounded-xl bg-ink-800 px-3.5 text-base text-slate-100 ring-1 ring-ink-700 outline-none placeholder:text-slate-600 focus:ring-2 focus:ring-up'
+  'h-12 w-full rounded-xl bg-card px-3.5 text-base text-head ring-1 ring-line outline-none placeholder:text-muted focus:ring-2 focus:ring-up'
 
 function ModeButton({
   active,
@@ -336,7 +336,7 @@ function ModeButton({
       onClick={onClick}
       aria-pressed={active}
       className={`flex-1 rounded-lg py-2 transition-colors ${
-        active ? 'bg-ink-600 text-slate-50' : 'text-slate-400'
+        active ? 'bg-line-strong text-head' : 'text-body'
       }`}
     >
       <span className="block text-sm font-semibold">{label}</span>
@@ -378,7 +378,7 @@ function Shortcuts({
             type="button"
             onClick={() => onPick(String(target))}
             aria-label={`${sign === '-' ? 'פחות' : 'יותר'} ${step} אחוז, ${target} דולר`}
-            className="min-h-9 flex-1 rounded-lg bg-ink-800 text-xs font-semibold text-slate-300 ring-1 ring-ink-700 hover:bg-ink-700"
+            className="min-h-9 flex-1 rounded-lg bg-card text-xs font-semibold text-sub ring-1 ring-line hover:bg-line"
           >
             <span dir="ltr" className="tabular-nums">{`${sign}${step}%`}</span>
           </button>
@@ -399,10 +399,10 @@ function Field({
 }) {
   return (
     <label className="block">
-      <span className="mb-1.5 block text-sm text-slate-400">
+      <span className="mb-1.5 block text-sm text-body">
         {label}
         {hint && (
-          <span dir="auto" className="text-slate-600">
+          <span dir="auto" className="text-muted">
             {' · '}
             {hint}
           </span>

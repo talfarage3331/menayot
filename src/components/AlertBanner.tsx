@@ -16,7 +16,7 @@ export function AlertBanner({ breaches, onDismiss }: Props) {
   return (
     <section
       role="alert"
-      className="rounded-2xl bg-amber-500/10 p-4 ring-1 ring-amber-500/40"
+      className="rounded-2xl bg-amber-100 p-4 ring-1 ring-amber-300"
     >
       <div className="flex items-start gap-3">
         <span className="text-xl" aria-hidden="true">🔔</span>
@@ -24,17 +24,17 @@ export function AlertBanner({ breaches, onDismiss }: Props) {
         <ul className="min-w-0 flex-1 space-y-1.5">
           {breaches.map((breach) => (
             <li key={`${breach.holdingId}:${breach.side}`} className="text-sm leading-relaxed">
-              <span dir="ltr" className="font-bold text-amber-200">
+              <span dir="ltr" className="font-bold text-amber-800">
                 {breach.symbol}
               </span>{' '}
-              <span className="text-amber-100/90">
+              <span className="text-amber-900/90">
                 {breach.side === 'high' ? 'עברה את הגבול העליון' : 'ירדה מתחת לגבול התחתון'}
               </span>{' '}
-              <span dir="ltr" className="font-semibold text-amber-200 tabular-nums">
+              <span dir="ltr" className="font-semibold text-amber-800 tabular-nums">
                 {formatMoney(breach.threshold)}
               </span>
-              <span className="text-amber-100/70"> · כעת </span>
-              <span dir="ltr" className="font-semibold text-amber-200 tabular-nums">
+              <span className="text-amber-900/70"> · כעת </span>
+              <span dir="ltr" className="font-semibold text-amber-800 tabular-nums">
                 {formatMoney(breach.price)}
               </span>
             </li>
@@ -45,7 +45,7 @@ export function AlertBanner({ breaches, onDismiss }: Props) {
           type="button"
           onClick={onDismiss}
           aria-label="סגירה"
-          className="-m-1 shrink-0 p-1 text-amber-200/60 hover:text-amber-200"
+          className="-m-1 shrink-0 p-1 text-amber-700/60 hover:text-amber-900"
         >
           ✕
         </button>

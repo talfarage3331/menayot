@@ -71,22 +71,22 @@ export function BackupPanel({ holdings, onRestore }: Props) {
   }
 
   return (
-    <section className="rounded-2xl bg-ink-800 p-4 ring-1 ring-ink-700">
-      <h2 className="text-sm font-semibold text-slate-100">גיבוי התיק</h2>
-      <p className="mt-1 text-xs leading-relaxed text-slate-400">
+    <section className="rounded-2xl bg-card p-4 ring-1 ring-line">
+      <h2 className="text-sm font-semibold text-head">גיבוי התיק</h2>
+      <p className="mt-1 text-xs leading-relaxed text-body">
         התיק נשמר רק בדפדפן הזה. ניקוי היסטוריית הגלישה ימחק אותו. שמירה לקובץ
         היא הדרך היחידה לשחזר אותו אחר כך, או להעביר אותו למכשיר אחר.
       </p>
 
       {persisted === false && (
-        <p className="mt-2 text-xs leading-relaxed text-slate-500">
+        <p className="mt-2 text-xs leading-relaxed text-muted">
           הדפדפן לא התחייב לשמור את הנתונים אם ייגמר מקום במכשיר. הוספה למסך
           הבית בדרך כלל פותרת את זה. בכל מקרה, כדאי להחזיק קובץ גיבוי.
         </p>
       )}
 
       {overdue && (
-        <p className="mt-2 rounded-lg bg-amber-500/10 px-3 py-2 text-xs leading-relaxed text-amber-200">
+        <p className="mt-2 rounded-lg bg-amber-100 px-3 py-2 text-xs leading-relaxed text-amber-800">
           עוד לא שמרת קובץ גיבוי. אם תנקה את הדפדפן או תחליף מכשיר, התיק יאבד.
         </p>
       )}
@@ -96,7 +96,7 @@ export function BackupPanel({ holdings, onRestore }: Props) {
           type="button"
           onClick={handleExport}
           disabled={holdings.length === 0}
-          className="h-11 flex-1 rounded-xl bg-ink-700 text-sm font-semibold text-slate-200 ring-1 ring-ink-600 disabled:opacity-50"
+          className="h-11 flex-1 rounded-xl bg-line text-sm font-semibold text-sub ring-1 ring-line-strong disabled:opacity-50"
         >
           {saved ? 'הקובץ נשמר' : 'שמירה לקובץ'}
         </button>
@@ -104,7 +104,7 @@ export function BackupPanel({ holdings, onRestore }: Props) {
         <button
           type="button"
           onClick={() => fileInput.current?.click()}
-          className="h-11 flex-1 rounded-xl bg-ink-700 text-sm font-semibold text-slate-200 ring-1 ring-ink-600"
+          className="h-11 flex-1 rounded-xl bg-line text-sm font-semibold text-sub ring-1 ring-line-strong"
         >
           שחזור מקובץ
         </button>
@@ -125,15 +125,15 @@ export function BackupPanel({ holdings, onRestore }: Props) {
       )}
 
       {pending && (
-        <div className="mt-3 rounded-xl bg-ink-900 p-3 ring-1 ring-amber-500/40">
-          <p className="text-sm text-slate-200">
+        <div className="mt-3 rounded-xl bg-card p-3 ring-1 ring-amber-300">
+          <p className="text-sm text-sub">
             {pending.description}. השחזור יחליף את כל התיק הנוכחי.
           </p>
           <div className="mt-3 flex gap-2.5">
             <button
               type="button"
               onClick={() => setPending(null)}
-              className="h-10 flex-1 rounded-lg bg-ink-800 text-sm font-semibold text-slate-300"
+              className="h-10 flex-1 rounded-lg bg-card text-sm font-semibold text-sub"
             >
               ביטול
             </button>
@@ -144,7 +144,7 @@ export function BackupPanel({ holdings, onRestore }: Props) {
                 markBackedUp()
                 setPending(null)
               }}
-              className="h-10 flex-1 rounded-lg bg-amber-500 text-sm font-bold text-ink-950"
+              className="h-10 flex-1 rounded-lg bg-amber-500 text-sm font-bold text-head"
             >
               שחזור
             </button>

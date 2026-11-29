@@ -118,7 +118,7 @@ export function PushSetup({ holdings }: Props) {
               })
             }
             disabled={busy}
-            className="mt-3 h-11 rounded-lg bg-up px-4 text-sm font-bold text-ink-950 disabled:opacity-60"
+            className="mt-3 h-11 rounded-lg bg-up px-4 text-sm font-bold text-white disabled:opacity-60"
           >
             הפעלת התראות
           </button>
@@ -139,7 +139,7 @@ export function PushSetup({ holdings }: Props) {
               type="button"
               onClick={() => run(sendTestPush, 'נשלחה התראת בדיקה. היא אמורה להופיע תוך שניות.')}
               disabled={busy}
-              className="h-11 rounded-lg bg-ink-700 px-4 text-sm font-semibold text-slate-200 ring-1 ring-ink-600 disabled:opacity-60"
+              className="h-11 rounded-lg bg-line px-4 text-sm font-semibold text-sub ring-1 ring-line-strong disabled:opacity-60"
             >
               שליחת בדיקה
             </button>
@@ -194,8 +194,8 @@ function explain(caught: unknown): string {
 function Shell({ children, tone = 'off' }: { children: React.ReactNode; tone?: 'on' | 'off' }) {
   return (
     <section
-      className={`flex items-start gap-3 rounded-2xl bg-ink-800 p-4 ring-1 ${
-        tone === 'on' ? 'ring-up/30' : 'ring-ink-700'
+      className={`flex items-start gap-3 rounded-2xl bg-card p-4 ring-1 ${
+        tone === 'on' ? 'ring-up/30' : 'ring-line'
       }`}
     >
       <span className="text-xl" aria-hidden="true">
@@ -207,9 +207,9 @@ function Shell({ children, tone = 'off' }: { children: React.ReactNode; tone?: '
 }
 
 function Title({ children }: { children: React.ReactNode }) {
-  return <p className="text-sm font-semibold text-slate-100">{children}</p>
+  return <p className="text-sm font-semibold text-head">{children}</p>
 }
 
 function Body({ children }: { children: React.ReactNode }) {
-  return <p className="mt-1 text-sm leading-relaxed text-slate-400">{children}</p>
+  return <p className="mt-1 text-sm leading-relaxed text-body">{children}</p>
 }

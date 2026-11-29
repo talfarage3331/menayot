@@ -32,11 +32,11 @@ export function InstallHint() {
   if (!prompt && !isIos) return null
 
   return (
-    <section className="flex items-start gap-3 rounded-2xl bg-ink-800 p-4 ring-1 ring-ink-700">
+    <section className="flex items-start gap-3 rounded-2xl bg-card p-4 ring-1 ring-line">
       <span className="text-xl" aria-hidden="true">📲</span>
 
       <div className="min-w-0 flex-1">
-        <p className="text-sm font-semibold text-slate-100">
+        <p className="text-sm font-semibold text-head">
           להתקין את "מניות" כאפליקציה?
         </p>
         {prompt ? (
@@ -46,12 +46,12 @@ export function InstallHint() {
               await prompt.prompt()
               setPrompt(null)
             }}
-            className="mt-2 h-9 rounded-lg bg-up px-4 text-sm font-bold text-ink-950"
+            className="mt-2 h-9 rounded-lg bg-up px-4 text-sm font-bold text-white"
           >
             התקנה
           </button>
         ) : (
-          <p className="mt-1 text-sm leading-relaxed text-slate-400">
+          <p className="mt-1 text-sm leading-relaxed text-body">
             בספארי: כפתור השיתוף למטה, ואז "הוספה למסך הבית".
           </p>
         )}
@@ -61,7 +61,7 @@ export function InstallHint() {
         type="button"
         onClick={dismiss}
         aria-label="סגירה"
-        className="-m-1 shrink-0 p-1 text-slate-500 hover:text-slate-300"
+        className="-m-1 shrink-0 p-1 text-muted hover:text-head"
       >
         ✕
       </button>

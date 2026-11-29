@@ -3,26 +3,39 @@
 @theme {
   --font-sans: 'Heebo', ui-sans-serif, system-ui, sans-serif;
 
-  --color-ink-950: #060a14;
-  --color-ink-900: #0b1120;
-  --color-ink-800: #111a2e;
-  --color-ink-700: #1b2740;
-  --color-ink-600: #27354f;
+  /*
+   * A light palette. Four surfaces and four text weights, so a component
+   * never has to pick a shade: paper is the page, card is anything raised
+   * off it, line is a border or a quiet button, and text runs head, sub,
+   * body, muted from darkest to lightest.
+   *
+   * up and down are chosen to clear 4.5:1 both ways — as text on paper and
+   * as a button carrying white text — because they are used for both.
+   */
+  --color-paper: #f4f6fa;
+  --color-card: #ffffff;
+  --color-line: #e6ebf2;
+  --color-line-strong: #d3dbe6;
 
-  --color-up: #34d399;
-  --color-down: #f87171;
+  --color-head: #0f172a;
+  --color-sub: #334155;
+  --color-body: #55617a;
+  --color-muted: #667085;
+
+  --color-up: #077a4d;
+  --color-down: #c62a1e;
 }
 
 @layer base {
   html {
-    background-color: var(--color-ink-950);
+    background-color: var(--color-paper);
     /* keep the page from bouncing under the iOS standalone status bar */
     overscroll-behavior-y: none;
   }
 
   body {
     margin: 0;
-    color: #e2e8f0;
+    color: var(--color-head);
     font-family: var(--font-sans);
     -webkit-font-smoothing: antialiased;
   }

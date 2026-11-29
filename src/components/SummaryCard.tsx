@@ -11,12 +11,12 @@ export function SummaryCard({ stats }: Props) {
   const isDown = stats.profit < 0
 
   return (
-    <section className="rounded-2xl bg-gradient-to-bl from-ink-800 to-ink-900 p-5 ring-1 ring-ink-700">
-      <p className="text-sm text-slate-400">שווי התיק</p>
+    <section className="rounded-2xl bg-gradient-to-bl from-white to-sky-50 p-5 ring-1 ring-line shadow-sm shadow-slate-900/5">
+      <p className="text-sm text-body">שווי התיק</p>
 
       <p
         dir="ltr"
-        className="mt-1 text-right text-3xl font-bold tracking-tight text-slate-50 tabular-nums min-[380px]:text-4xl"
+        className="mt-1 text-right text-3xl font-bold tracking-tight text-head tabular-nums min-[380px]:text-4xl"
       >
         {formatMoney(stats.value)}
       </p>
@@ -36,7 +36,7 @@ export function SummaryCard({ stats }: Props) {
         of a 320px screen and collides with its neighbour. The number of
         holdings moved to the list heading, where it costs no room at all.
       */}
-      <dl className="mt-5 grid grid-cols-2 gap-3 border-t border-ink-700 pt-4 text-sm">
+      <dl className="mt-5 grid grid-cols-2 gap-3 border-t border-line pt-4 text-sm">
         <Stat label="עלות הרכישה">
           <span dir="ltr" className="tabular-nums">{formatMoney(stats.cost)}</span>
         </Stat>
@@ -49,7 +49,7 @@ export function SummaryCard({ stats }: Props) {
       </dl>
 
       {stats.best && stats.worst && (
-        <dl className="mt-4 grid grid-cols-2 gap-3 border-t border-ink-700 pt-4 text-sm">
+        <dl className="mt-4 grid grid-cols-2 gap-3 border-t border-line pt-4 text-sm">
           <Standing label="המניה המובילה" standout={stats.best} />
           <Standing label="הכי חלשה" standout={stats.worst} />
         </dl>
@@ -62,9 +62,9 @@ export function SummaryCard({ stats }: Props) {
 function Standing({ label, standout }: { label: string; standout: Standout }) {
   return (
     <div>
-      <dt className="text-slate-400">{label}</dt>
+      <dt className="text-body">{label}</dt>
       <dd className="mt-0.5 flex items-baseline gap-2">
-        <span dir="ltr" className="font-bold text-slate-100">
+        <span dir="ltr" className="font-bold text-head">
           {standout.holding.symbol}
         </span>
         <span dir="ltr" className={`text-xs font-semibold tabular-nums ${tone(standout.profitRatio)}`}>
@@ -78,8 +78,8 @@ function Standing({ label, standout }: { label: string; standout: Standout }) {
 function Stat({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <div>
-      <dt className="text-slate-400">{label}</dt>
-      <dd className="mt-0.5 text-right font-semibold text-slate-200">{children}</dd>
+      <dt className="text-body">{label}</dt>
+      <dd className="mt-0.5 text-right font-semibold text-sub">{children}</dd>
     </div>
   )
 }
@@ -87,5 +87,5 @@ function Stat({ label, children }: { label: string; children: React.ReactNode })
 function tone(amount: number): string {
   if (amount > 0) return 'text-up'
   if (amount < 0) return 'text-down'
-  return 'text-slate-400'
+  return 'text-body'
 }

@@ -55,24 +55,24 @@ export function HoldingDetail({ holding, quotes, earnings, onEdit, onClose }: Pr
         type="button"
         aria-label="סגירה"
         onClick={onClose}
-        className="absolute inset-0 bg-black/70 backdrop-blur-sm"
+        className="absolute inset-0 bg-slate-900/40 backdrop-blur-sm"
       />
 
-      <div className="relative max-h-[92dvh] w-full max-w-md overflow-y-auto rounded-t-3xl bg-ink-900 p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] ring-1 ring-ink-700 sm:rounded-3xl">
-        <div className="mx-auto mb-4 h-1 w-10 rounded-full bg-ink-600 sm:hidden" />
+      <div className="relative max-h-[92dvh] w-full max-w-md overflow-y-auto rounded-t-3xl bg-card p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] ring-1 ring-line sm:rounded-3xl">
+        <div className="mx-auto mb-4 h-1 w-10 rounded-full bg-line-strong sm:hidden" />
 
         <header className="mb-4">
           <div className="flex items-baseline justify-between gap-3">
-            <h2 dir="ltr" className="text-2xl font-bold text-slate-50">
+            <h2 dir="ltr" className="text-2xl font-bold text-head">
               {holding.symbol}
             </h2>
-            <p dir="ltr" className="text-2xl font-bold tabular-nums text-slate-50">
+            <p dir="ltr" className="text-2xl font-bold tabular-nums text-head">
               {formatMoney(stats.price)}
             </p>
           </div>
 
           <div className="mt-1 flex items-baseline justify-between gap-3">
-            <p dir="auto" className="truncate text-sm text-slate-400">
+            <p dir="auto" className="truncate text-sm text-body">
               {holding.name || 'ללא שם'}
             </p>
             {dayChange !== null && (
@@ -86,20 +86,20 @@ export function HoldingDetail({ holding, quotes, earnings, onEdit, onClose }: Pr
           </div>
 
           {quote?.exchange && (
-            <p dir="auto" className="mt-1 text-xs text-slate-500">
+            <p dir="auto" className="mt-1 text-xs text-muted">
               {quote.exchange}
             </p>
           )}
 
           {!live && (
-            <p className="mt-2 rounded-lg bg-ink-800 px-3 py-2 text-xs text-slate-400">
+            <p className="mt-2 rounded-lg bg-card px-3 py-2 text-xs text-body">
               הסימול הזה לא במעקב האוטומטי, והמחיר שמוצג הוא זה שהזנת ידנית.
             </p>
           )}
         </header>
 
         {quote && (
-          <div className="mb-5 flex flex-col gap-4 rounded-2xl bg-ink-800 p-4 ring-1 ring-ink-700">
+          <div className="mb-5 flex flex-col gap-4 rounded-2xl bg-card p-4 ring-1 ring-line">
             <RangeBar
               label="טווח 52 שבועות"
               low={quote.yearLow}
@@ -117,7 +117,7 @@ export function HoldingDetail({ holding, quotes, earnings, onEdit, onClose }: Pr
 
         <Section title={isWatchOnly ? 'מעקב' : 'האחזקה שלי'}>
           {isWatchOnly ? (
-            <p className="text-sm leading-relaxed text-slate-400">
+            <p className="text-sm leading-relaxed text-body">
               אתה עוקב אחרי המניה הזאת בלי להחזיק בה. היא לא נכללת בשווי התיק,
               אבל ההתראות עליה פעילות.
             </p>
@@ -180,17 +180,17 @@ export function HoldingDetail({ holding, quotes, earnings, onEdit, onClose }: Pr
 
         {earnings && (
           <Section title="הדוח הכספי הבא">
-            <div className="rounded-xl bg-ink-800 p-3.5 ring-1 ring-ink-700">
-              <p className="text-base font-bold text-slate-100">
+            <div className="rounded-xl bg-card p-3.5 ring-1 ring-line">
+              <p className="text-base font-bold text-head">
                 {formatReportDate(earnings.date)}
                 <span className="ms-2 text-sm font-semibold text-up">
                   {formatCountdown(earnings.date)}
                 </span>
               </p>
-              <p className="mt-1 text-sm text-slate-400">{formatWhen(earnings.when)}</p>
+              <p className="mt-1 text-sm text-body">{formatWhen(earnings.when)}</p>
 
               {(earnings.epsForecast !== null || earnings.lastYearEps !== null) && (
-                <dl className="mt-3 grid grid-cols-2 gap-3 border-t border-ink-700 pt-3 text-sm">
+                <dl className="mt-3 grid grid-cols-2 gap-3 border-t border-line pt-3 text-sm">
                   {earnings.epsForecast !== null && (
                     <Stat label="תחזית רווח למניה">
                       <span dir="ltr" className="tabular-nums">
@@ -209,7 +209,7 @@ export function HoldingDetail({ holding, quotes, earnings, onEdit, onClose }: Pr
               )}
 
               {earnings.fiscalQuarterEnding && (
-                <p dir="auto" className="mt-2 text-xs text-slate-500">
+                <p dir="auto" className="mt-2 text-xs text-muted">
                   רבעון המסתיים {earnings.fiscalQuarterEnding}
                 </p>
               )}
@@ -232,7 +232,7 @@ export function HoldingDetail({ holding, quotes, earnings, onEdit, onClose }: Pr
               </Stat>
             </dl>
           ) : (
-            <p className="text-sm text-slate-400">
+            <p className="text-sm text-body">
               לא הגדרת התראות למניה הזאת. אפשר להוסיף אותן בעריכה.
             </p>
           )}
@@ -242,14 +242,14 @@ export function HoldingDetail({ holding, quotes, earnings, onEdit, onClose }: Pr
           <button
             type="button"
             onClick={onClose}
-            className="h-12 flex-1 rounded-xl bg-ink-800 font-semibold text-slate-300 ring-1 ring-ink-700"
+            className="h-12 flex-1 rounded-xl bg-card font-semibold text-sub ring-1 ring-line"
           >
             סגירה
           </button>
           <button
             type="button"
             onClick={onEdit}
-            className="h-12 flex-[2] rounded-xl bg-up font-bold text-ink-950"
+            className="h-12 flex-[2] rounded-xl bg-up font-bold text-white"
           >
             עריכה
           </button>
@@ -262,7 +262,7 @@ export function HoldingDetail({ holding, quotes, earnings, onEdit, onClose }: Pr
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
     <section className="mb-5">
-      <h3 className="mb-2 text-sm font-semibold text-slate-400">{title}</h3>
+      <h3 className="mb-2 text-sm font-semibold text-body">{title}</h3>
       {children}
     </section>
   )
@@ -271,8 +271,8 @@ function Section({ title, children }: { title: string; children: React.ReactNode
 function Stat({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <div>
-      <dt className="text-slate-500">{label}</dt>
-      <dd className="mt-0.5 font-semibold text-slate-200">{children}</dd>
+      <dt className="text-muted">{label}</dt>
+      <dd className="mt-0.5 font-semibold text-sub">{children}</dd>
     </div>
   )
 }
@@ -280,5 +280,5 @@ function Stat({ label, children }: { label: string; children: React.ReactNode })
 function tone(amount: number): string {
   if (amount > 0) return 'text-up'
   if (amount < 0) return 'text-down'
-  return 'text-slate-400'
+  return 'text-body'
 }

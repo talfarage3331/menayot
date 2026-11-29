@@ -309,6 +309,35 @@ It opens by itself when the portfolio is empty, folds once there is one, and
 the `?` in the header reopens it and scrolls it into view. Keep it in step
 with what the app actually does; it is the only instructions anyone has.
 
+## Colour
+
+The app is light. Every colour goes through a semantic token in the `@theme`
+block, so no component picks a shade: `paper` is the page, `card` is anything
+raised off it, `line` and `line-strong` are borders and quiet buttons, and
+text runs `head`, `sub`, `body`, `muted` from darkest to lightest. Do not
+reach for Tailwind's own `slate-*` or a raw hex in a component — a one-off
+shade is how a palette comes apart.
+
+**`up` and `down` are used both as text on the page and as a button carrying
+white text**, and those two are the same contrast calculation, so each is
+dark enough to clear 4.5:1 either way. The first light palette failed this:
+the green read 4.12:1 and every price in it was legally too faint. Check a
+new shade before using it rather than after.
+
+### Testing contrast
+
+There is a contrast audit in the scratchpad that walks every visible text
+node, finds its first opaque ancestor background, and compares. It caught 49
+real failures on the first light build.
+
+**Read colours back through a canvas, not by parsing the computed string.**
+Tailwind v4 serialises its built-in palette as `oklch()`, whose three numbers
+are nothing like r,g,b — a regex that scrapes numbers out of the string and
+treats them as RGB scores every such element wrong, in both directions. Paint
+the colour into a 1x1 canvas and read the pixel: that gives true sRGB
+whatever the notation. The audit got this wrong first and reported a passing
+amber panel as a 1.12:1 failure.
+
 ## RTL and Hebrew
 
 The page is `dir="rtl"`. This is where bugs come from, so:

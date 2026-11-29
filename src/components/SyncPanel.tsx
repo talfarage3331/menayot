@@ -113,12 +113,12 @@ export function SyncPanel({ holdings, onReplace }: Props) {
   }
 
   return (
-    <section className="rounded-2xl bg-ink-800 p-4 ring-1 ring-ink-700">
-      <h2 className="text-sm font-semibold text-slate-100">סנכרון בין מכשירים</h2>
+    <section className="rounded-2xl bg-card p-4 ring-1 ring-line">
+      <h2 className="text-sm font-semibold text-head">סנכרון בין מכשירים</h2>
 
       {!code && !entering && (
         <>
-          <p className="mt-1 text-xs leading-relaxed text-slate-400">
+          <p className="mt-1 text-xs leading-relaxed text-body">
             שמירת התיק בשרת תחת קוד אקראי, כדי שאותן אחזקות ייפתחו גם בטלפון
             אחר או במחשב. בלי מייל ובלי סיסמה.
           </p>
@@ -127,14 +127,14 @@ export function SyncPanel({ holdings, onReplace }: Props) {
               type="button"
               onClick={start}
               disabled={busy}
-              className="h-11 rounded-lg bg-ink-700 px-4 text-sm font-semibold text-slate-200 ring-1 ring-ink-600 disabled:opacity-60"
+              className="h-11 rounded-lg bg-line px-4 text-sm font-semibold text-sub ring-1 ring-line-strong disabled:opacity-60"
             >
               הפעלת סנכרון
             </button>
             <button
               type="button"
               onClick={() => setEntering(true)}
-              className="h-11 rounded-lg px-4 text-sm font-semibold text-slate-400"
+              className="h-11 rounded-lg px-4 text-sm font-semibold text-body"
             >
               יש לי כבר קוד
             </button>
@@ -144,7 +144,7 @@ export function SyncPanel({ holdings, onReplace }: Props) {
 
       {entering && (
         <>
-          <p className="mt-1 text-xs leading-relaxed text-slate-400">
+          <p className="mt-1 text-xs leading-relaxed text-body">
             הזן את הקוד מהמכשיר השני. התיק שבמכשיר הזה יוחלף במה שנשמר שם.
           </p>
           <input
@@ -153,14 +153,14 @@ export function SyncPanel({ holdings, onReplace }: Props) {
             onChange={(event) => setEntry(event.target.value)}
             placeholder="ABCD EFGH JKLM"
             autoCapitalize="characters"
-            className="mt-2 h-12 w-full rounded-xl bg-ink-900 px-3.5 text-center font-mono text-base tracking-widest text-slate-100 ring-1 ring-ink-700 outline-none placeholder:text-slate-600 focus:ring-2 focus:ring-up"
+            className="mt-2 h-12 w-full rounded-xl bg-card px-3.5 text-center font-mono text-base tracking-widest text-head ring-1 ring-line outline-none placeholder:text-muted focus:ring-2 focus:ring-up"
           />
           <div className="mt-2 flex flex-wrap gap-2">
             <button
               type="button"
               onClick={pull}
               disabled={busy}
-              className="h-11 rounded-lg bg-up px-4 text-sm font-bold text-ink-950 disabled:opacity-60"
+              className="h-11 rounded-lg bg-up px-4 text-sm font-bold text-white disabled:opacity-60"
             >
               טעינה
             </button>
@@ -171,7 +171,7 @@ export function SyncPanel({ holdings, onReplace }: Props) {
                 setEntry('')
                 setError(null)
               }}
-              className="h-11 rounded-lg px-4 text-sm font-semibold text-slate-400"
+              className="h-11 rounded-lg px-4 text-sm font-semibold text-body"
             >
               ביטול
             </button>
@@ -181,17 +181,17 @@ export function SyncPanel({ holdings, onReplace }: Props) {
 
       {code && (
         <>
-          <p className="mt-1 text-xs leading-relaxed text-slate-400">
+          <p className="mt-1 text-xs leading-relaxed text-body">
             התיק נשמר בשרת ומתעדכן לבד. במכשיר אחר, פתח את האפליקציה, בחר
             "יש לי כבר קוד" והזן את זה:
           </p>
           <p
             dir="ltr"
-            className="mt-2 rounded-xl bg-ink-900 py-3 text-center font-mono text-lg tracking-widest text-slate-100 ring-1 ring-ink-700"
+            className="mt-2 rounded-xl bg-card py-3 text-center font-mono text-lg tracking-widest text-head ring-1 ring-line"
           >
             {formatCode(code)}
           </p>
-          <p className="mt-2 text-xs leading-relaxed text-slate-500">
+          <p className="mt-2 text-xs leading-relaxed text-muted">
             מי שמחזיק את הקוד יכול לראות את התיק ולשנות אותו. שמור עליו כמו על
             סיסמה.
           </p>
@@ -199,7 +199,7 @@ export function SyncPanel({ holdings, onReplace }: Props) {
             <button
               type="button"
               onClick={copy}
-              className="h-11 rounded-lg bg-ink-700 px-4 text-sm font-semibold text-slate-200 ring-1 ring-ink-600"
+              className="h-11 rounded-lg bg-line px-4 text-sm font-semibold text-sub ring-1 ring-line-strong"
             >
               העתקת הקוד
             </button>

@@ -37,20 +37,20 @@ export function HoldingRow({ holding, quotes, earnings, onSelect }: Props) {
       <button
         type="button"
         onClick={() => onSelect(holding)}
-        className={`flex w-full items-center justify-between gap-3 rounded-2xl bg-ink-800 p-4 text-right ring-1 transition-colors hover:bg-ink-700 active:bg-ink-700 ${
-          breachedSide ? 'ring-amber-500/50' : 'ring-ink-700'
+        className={`flex w-full items-center justify-between gap-3 rounded-2xl bg-card p-4 text-right ring-1 transition-colors hover:bg-line active:bg-line ${
+          breachedSide ? 'ring-amber-400' : 'ring-line'
         }`}
       >
         <div className="min-w-0">
           <p className="flex items-center gap-1.5">
-            <span dir="ltr" className="text-base font-bold text-slate-100">
+            <span dir="ltr" className="text-base font-bold text-head">
               {holding.symbol}
             </span>
             {hasAlerts(holding) && (
               <span
                 aria-label={breachedSide ? 'התראה נחצתה' : 'הוגדרה התראה'}
                 title={breachedSide ? 'התראה נחצתה' : 'הוגדרה התראה'}
-                className={breachedSide ? 'text-amber-400' : 'text-slate-500'}
+                className={breachedSide ? 'text-amber-600' : 'text-muted'}
               >
                 🔔
               </span>
@@ -59,25 +59,25 @@ export function HoldingRow({ holding, quotes, earnings, onSelect }: Props) {
               <span
                 aria-label="דוח כספי קרוב"
                 title="דוח כספי קרוב"
-                className="text-slate-400"
+                className="text-body"
               >
                 📅
               </span>
             )}
           </p>
 
-          <p dir="auto" className="truncate text-sm text-slate-400">
+          <p dir="auto" className="truncate text-sm text-body">
             {holding.name || 'ללא שם'}
           </p>
 
-          <p dir="ltr" className="mt-1 text-right text-xs text-slate-500 tabular-nums">
+          <p dir="ltr" className="mt-1 text-right text-xs text-muted tabular-nums">
             {isWatchOnly
               ? formatMoney(stats.price)
               : `${formatNumber(holding.quantity)} × ${formatMoney(stats.price)}`}
           </p>
 
           {!live && (
-            <p className="mt-1 text-xs text-slate-500">מחיר ידני — לא במעקב אוטומטי</p>
+            <p className="mt-1 text-xs text-muted">מחיר ידני — לא במעקב אוטומטי</p>
           )}
         </div>
 
@@ -92,7 +92,7 @@ export function HoldingRow({ holding, quotes, earnings, onSelect }: Props) {
             )
           ) : (
             <>
-              <p dir="ltr" className="text-base font-semibold text-slate-100 tabular-nums">
+              <p dir="ltr" className="text-base font-semibold text-head tabular-nums">
                 {formatMoney(stats.value)}
               </p>
               <p dir="ltr" className={`text-sm font-semibold tabular-nums ${tone(stats.profit)}`}>
@@ -114,5 +114,5 @@ export function HoldingRow({ holding, quotes, earnings, onSelect }: Props) {
 function tone(amount: number): string {
   if (amount > 0) return 'text-up'
   if (amount < 0) return 'text-down'
-  return 'text-slate-400'
+  return 'text-body'
 }

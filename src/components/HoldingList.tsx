@@ -32,10 +32,10 @@ export function HoldingList({
 
   return (
     <section>
-      <h2 className="mb-3 flex items-baseline gap-2 text-sm font-semibold text-slate-400">
+      <h2 className="mb-3 flex items-baseline gap-2 text-sm font-semibold text-body">
         {title}
         {showCount && (
-          <span dir="ltr" className="tabular-nums text-slate-500">
+          <span dir="ltr" className="tabular-nums text-muted">
             {holdings.length}
           </span>
         )}

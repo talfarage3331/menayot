@@ -80,7 +80,7 @@ export default function App() {
   const openDetail = (holding: Holding) => setSheet({ kind: 'detail', holding })
 
   return (
-    <div className="min-h-dvh bg-ink-950">
+    <div className="min-h-dvh bg-paper">
       <div className="mx-auto w-full max-w-md px-4 pb-28 pt-[max(0.5rem,env(safe-area-inset-top))]">
         <Header
           updatedAt={feed.updatedAt}
@@ -159,7 +159,7 @@ export default function App() {
           type="button"
           onClick={() => setSheet({ kind: 'new' })}
           aria-label="הוספת מניה"
-          className="fixed bottom-[max(1.25rem,env(safe-area-inset-bottom))] end-4 h-14 w-14 rounded-full bg-up text-3xl font-light text-ink-950 shadow-lg shadow-black/50"
+          className="fixed bottom-[max(1.25rem,env(safe-area-inset-bottom))] end-4 h-14 w-14 rounded-full bg-up text-3xl font-light text-white shadow-lg shadow-slate-900/20"
         >
           +
         </button>

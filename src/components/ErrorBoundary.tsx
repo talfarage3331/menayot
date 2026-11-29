@@ -28,25 +28,25 @@ export class ErrorBoundary extends Component<Props, State> {
     if (!error) return this.props.children
 
     return (
-      <div className="flex min-h-dvh items-center justify-center bg-ink-950 p-6">
-        <div className="w-full max-w-sm rounded-2xl bg-ink-800 p-6 text-center ring-1 ring-ink-700">
+      <div className="flex min-h-dvh items-center justify-center bg-paper p-6">
+        <div className="w-full max-w-sm rounded-2xl bg-card p-6 text-center ring-1 ring-line">
           <p className="text-3xl" aria-hidden="true">
             😕
           </p>
-          <h1 className="mt-3 text-lg font-bold text-slate-100">משהו נתקע</h1>
-          <p className="mt-2 text-sm leading-relaxed text-slate-400">
+          <h1 className="mt-3 text-lg font-bold text-head">משהו נתקע</h1>
+          <p className="mt-2 text-sm leading-relaxed text-body">
             התיק שלך שמור ולא נפגע. רענון של המסך בדרך כלל פותר את זה.
           </p>
 
           <button
             type="button"
             onClick={() => window.location.reload()}
-            className="mt-5 h-12 w-full rounded-xl bg-up font-bold text-ink-950"
+            className="mt-5 h-12 w-full rounded-xl bg-up font-bold text-white"
           >
             רענון
           </button>
 
-          <p dir="ltr" className="mt-4 break-words text-xs text-slate-600">
+          <p dir="ltr" className="mt-4 break-words text-xs text-muted">
             {error.message}
           </p>
         </div>

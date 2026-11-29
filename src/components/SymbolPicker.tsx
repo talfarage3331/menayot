@@ -26,9 +26,9 @@ export function SymbolPicker({ value, onChange, onPick, matches, autoFocus }: Pr
   return (
     <div>
       <label className="block">
-        <span className="mb-1.5 block text-sm text-slate-400">
+        <span className="mb-1.5 block text-sm text-body">
           מניה
-          <span className="text-slate-600">{' · '}חיפוש לפי שם או סימול</span>
+          <span className="text-muted">{' · '}חיפוש לפי שם או סימול</span>
         </span>
         <input
           dir="auto"
@@ -39,7 +39,7 @@ export function SymbolPicker({ value, onChange, onPick, matches, autoFocus }: Pr
           autoComplete="off"
           autoCapitalize="characters"
           spellCheck={false}
-          className="h-12 w-full rounded-xl bg-ink-800 px-3.5 text-base text-slate-100 ring-1 ring-ink-700 outline-none placeholder:text-slate-600 focus:ring-2 focus:ring-up"
+          className="h-12 w-full rounded-xl bg-card px-3.5 text-base text-head ring-1 ring-line outline-none placeholder:text-muted focus:ring-2 focus:ring-up"
         />
       </label>
 
@@ -50,18 +50,18 @@ export function SymbolPicker({ value, onChange, onPick, matches, autoFocus }: Pr
               <button
                 type="button"
                 onClick={() => onPick(match.symbol, match.name)}
-                className="flex min-h-11 w-full items-center gap-3 rounded-xl bg-ink-800 px-3 py-2 text-start ring-1 ring-ink-700 hover:bg-ink-700"
+                className="flex min-h-11 w-full items-center gap-3 rounded-xl bg-card px-3 py-2 text-start ring-1 ring-line hover:bg-line"
               >
                 <span
                   dir="ltr"
-                  className="w-16 shrink-0 text-sm font-bold text-slate-100 tabular-nums"
+                  className="w-16 shrink-0 text-sm font-bold text-head tabular-nums"
                 >
                   {match.symbol}
                 </span>
-                <span dir="auto" className="min-w-0 flex-1 truncate text-xs text-slate-400">
+                <span dir="auto" className="min-w-0 flex-1 truncate text-xs text-body">
                   {match.name}
                 </span>
-                <span dir="ltr" className="shrink-0 text-xs text-slate-300 tabular-nums">
+                <span dir="ltr" className="shrink-0 text-xs text-sub tabular-nums">
                   {formatMoney(match.price)}
                 </span>
               </button>
