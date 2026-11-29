@@ -17,6 +17,7 @@ import { InstallHint } from './components/InstallHint'
 import { PushSetup } from './components/PushSetup'
 import { AlertBanner } from './components/AlertBanner'
 import { BackupPanel } from './components/BackupPanel'
+import { SyncPanel } from './components/SyncPanel'
 
 /**
  * What is open on top of the list: nothing, the detail view for a position,
@@ -118,14 +119,19 @@ export default function App() {
               {owned.length > 0 && <Allocation stats={stats} />}
 
               <PushSetup holdings={portfolio.holdings} />
-              <BackupPanel
-                holdings={portfolio.holdings}
-                onRestore={portfolio.replaceHoldings}
-              />
             </>
           ) : (
             <EmptyState onAdd={() => setSheet({ kind: 'new' })} />
           )}
+
+          {/*
+            Shown whether or not anything is held. A fresh device is exactly
+            when someone needs to enter a sync code or restore a backup, and
+            hiding these behind "has holdings" put them out of reach at the
+            only moment they matter.
+          */}
+          <SyncPanel holdings={portfolio.holdings} onReplace={portfolio.replaceHoldings} />
+          <BackupPanel holdings={portfolio.holdings} onRestore={portfolio.replaceHoldings} />
 
           <InstallHint />
         </main>

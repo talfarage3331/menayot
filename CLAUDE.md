@@ -57,15 +57,27 @@ a placeholder — never a real value. Account id `0bc8a25e796ce9a0b3f639d154d498
 | `POST /v1/register` | Stores a device's push subscription and its thresholds. |
 | `POST /v1/unregister` | Drops one. |
 | `POST /v1/test-push` | One notification now, so a user can prove it works. |
-| `GET/PUT /v1/portfolio/:code` | Sync by random code. **No UI yet.** |
+| `GET/PUT /v1/portfolio/:code` | Sync by random code. |
+| `POST /v1/admin/run` | Runs a full cycle now and reports every decision. |
 | `GET /health` | Snapshot age, device count, whether push is configured. |
 
 Storage is the `STORE` KV namespace (`8d0d47fc95054308be64b56c60fa8698`):
 `prices`, `sub:<hash>`, `state:<hash>`, `portfolio:<code>`.
 
-The only secret is `VAPID_PRIVATE_KEY`, set with `wrangler secret put`. Its
-public half is in `worker/src/index.ts` and `src/lib/push.ts` and **must match**
-— regenerate both together or nothing sends.
+Two secrets, both set with `wrangler secret put`:
+
+- `VAPID_PRIVATE_KEY` — the signing key. Its public half is in
+  `worker/src/index.ts` and `src/lib/push.ts` and **must match**; regenerate
+  both together or nothing sends.
+- `ADMIN_TOKEN` — guards `/v1/admin/run`. Without the header that route
+  answers 404, so it does not advertise itself.
+
+**`POST /v1/admin/run` is the debugging tool to reach for first.** It runs a
+cycle against live prices and returns, per threshold, the price, the band and
+what it decided: `sent`, `already-breached`, `inside-band` or `no-price`.
+Add `?dry=1` to see the decisions without sending or touching state. Markets
+are shut most of the time, so without this the only way to check alert logic
+is to wait for a price to move.
 
 ### Why prices moved here
 
@@ -80,6 +92,22 @@ On top of that, a request for prices that finds the snapshot more than five
 minutes old serves it and refreshes behind the request, so a missed schedule
 costs freshness and never service. Verified: a three-hour-old snapshot was
 current again within seconds of one page load.
+
+### Sync
+
+`SyncPanel` stores the portfolio under a random 12-character code and uploads
+on every change, debounced. On a second device the same code pulls it. The
+code is the only credential there is — whoever holds it can read and write
+that portfolio — so the interface treats it as a secret, not a username. Last
+write wins.
+
+The alphabet omits I, O, 0 and 1, because the code gets read off one screen
+and typed on another.
+
+**`SyncPanel` and `BackupPanel` render whether or not anything is held.** They
+used to sit inside the "has holdings" branch, which put them out of reach on a
+fresh device — exactly when someone needs to enter a code or restore a file.
+Do not move them back.
 
 ### Push, and what is actually irreducible
 
@@ -249,6 +277,10 @@ await page.screenshot({ path: 'check.png' })
 
 Look at the screenshot. RTL problems are visual and raise no errors.
 
+Mock the price feed at the **Worker** URL, not the old GitHub one — tests that
+still mock the retired feed quietly run against live prices and start failing
+on whatever the market did that day.
+
 Do not try to validate bidi by comparing a rendered string against the source
 string: Hebrew letters paint right to left, so every mixed string looks
 "wrong" and the check is useless. What actually breaks is a **numeric run
@@ -265,9 +297,8 @@ provider; CI does not.
 0. **Feed the earnings calendar.** The UI is built and waiting; nothing
    produces the file. See "The earnings calendar" above for what was tried and
    the two routes left.
-1. **A sync UI.** The Worker already stores and serves a portfolio under a
-   random code, and the endpoints are verified. Nothing in the app uses them
-   yet. The owner chose this model: a random code, no email, no password.
+1. **Nothing blocking.** Prices, alerts, push and sync are all live and
+   verified end to end against the Worker and real prices.
 
 2. **Price history and a chart** of portfolio value over time. Would need the
    price Action to append to a history file rather than replace it.

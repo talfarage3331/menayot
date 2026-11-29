@@ -18,6 +18,8 @@ import universe from '../../scripts/universe.json'
 type Env = {
   STORE: KVNamespace
   VAPID_PRIVATE_KEY?: string
+  /** Guards the admin endpoint. Without it, that endpoint does not exist. */
+  ADMIN_TOKEN?: string
 }
 
 /** Matches the public key the app subscribes with. Public by design. */
@@ -59,7 +61,7 @@ export default {
   },
 
   async scheduled(_event: ScheduledEvent, env: Env, ctx: ExecutionContext): Promise<void> {
-    ctx.waitUntil(refreshAndAlert(env))
+    ctx.waitUntil(runCycle(env))
   },
 } satisfies ExportedHandler<Env>
 
@@ -92,7 +94,7 @@ async function route(
       snapshot = await refreshPrices(env)
       if (!snapshot) return Response.json({ error: 'no prices yet' }, { status: 503 })
     } else if (ageMinutes(snapshot.updatedAt) > STALE_AFTER_MINUTES) {
-      ctx.waitUntil(refreshAndAlert(env))
+      ctx.waitUntil(runCycle(env))
     }
 
     return Response.json(snapshot, {
@@ -151,6 +153,18 @@ async function route(
     return Response.json({ ok: response.ok, status: response.status })
   }
 
+  // Runs a full cycle on demand and says exactly what it decided for every
+  // threshold. Markets are shut most of the time, so without this the only
+  // way to check the alert logic against real prices is to wait for one to
+  // move. Guarded by a secret; absent the secret the route does not exist.
+  if (path === '/v1/admin/run' && request.method === 'POST') {
+    if (!env.ADMIN_TOKEN || request.headers.get('x-admin-token') !== env.ADMIN_TOKEN) {
+      return Response.json({ error: 'not found' }, { status: 404 })
+    }
+    const dryRun = url.searchParams.get('dry') === '1'
+    return Response.json(await runCycle(env, dryRun))
+  }
+
   const portfolioMatch = path.match(/^\/v1\/portfolio\/([^/]+)$/)
   if (portfolioMatch) {
     const code = decodeURIComponent(portfolioMatch[1]).toUpperCase()
@@ -185,6 +199,23 @@ async function route(
 
 /* ----------------------------------------------------------------- cron */
 
+/** What one cycle decided, per threshold. Returned by the admin endpoint. */
+export type CycleReport = {
+  refreshed: { count: number; updatedAt: string } | null
+  devices: number
+  pushConfigured: boolean
+  decisions: Array<{
+    device: string
+    symbol: string
+    price: number | null
+    low: number | null
+    high: number | null
+    side: 'low' | 'high' | null
+    action: 'sent' | 'already-breached' | 'inside-band' | 'no-price' | 'dry-run'
+    status?: number
+  }>
+}
+
 /**
  * One pass: refresh prices, then notify anyone whose threshold was crossed.
  *
@@ -192,11 +223,19 @@ async function route(
  * already on lives in KV, so a crossing notifies once and only clears when
  * the price comes back inside the band.
  */
-async function refreshAndAlert(env: Env): Promise<void> {
+async function runCycle(env: Env, dryRun = false): Promise<CycleReport> {
   const snapshot = await refreshPrices(env)
-  if (!snapshot || !env.VAPID_PRIVATE_KEY) return
-
   const listed = await env.STORE.list({ prefix: SUB_PREFIX })
+
+  const report: CycleReport = {
+    refreshed: snapshot ? { count: snapshot.count, updatedAt: snapshot.updatedAt } : null,
+    devices: listed.keys.length,
+    pushConfigured: Boolean(env.VAPID_PRIVATE_KEY),
+    decisions: [],
+  }
+
+  if (!snapshot || !env.VAPID_PRIVATE_KEY) return report
+
   for (const key of listed.keys) {
     const stored = await env.STORE.get(key.name)
     if (!stored) continue
@@ -212,16 +251,36 @@ async function refreshAndAlert(env: Env): Promise<void> {
 
     for (const alert of registration.alerts) {
       const quote = snapshot.quotes[alert.symbol]
+      const base = {
+        device: registration.device,
+        symbol: alert.symbol,
+        low: alert.low,
+        high: alert.high,
+      }
+
       // Without a live price there is nothing to compare, so the old side is
       // carried forward rather than silently cleared.
       if (!quote) {
         if (previous[alert.symbol]) next[alert.symbol] = previous[alert.symbol]
+        report.decisions.push({ ...base, price: null, side: null, action: 'no-price' })
         continue
       }
 
-      const side = sideFor(alert, quote.price)
+      const side = sideFor(alert, quote.price) ?? null
       if (side) next[alert.symbol] = side
-      if (!side || previous[alert.symbol] === side) continue
+
+      if (!side) {
+        report.decisions.push({ ...base, price: quote.price, side, action: 'inside-band' })
+        continue
+      }
+      if (previous[alert.symbol] === side) {
+        report.decisions.push({ ...base, price: quote.price, side, action: 'already-breached' })
+        continue
+      }
+      if (dryRun) {
+        report.decisions.push({ ...base, price: quote.price, side, action: 'dry-run' })
+        continue
+      }
 
       const threshold = side === 'high' ? alert.high : alert.low
       const response = await push(env, registration.subscription, {
@@ -232,6 +291,13 @@ async function refreshAndAlert(env: Env): Promise<void> {
         tag: `${alert.symbol}:${side}`,
         url: APP_URL,
       })
+      report.decisions.push({
+        ...base,
+        price: quote.price,
+        side,
+        action: 'sent',
+        status: response.status,
+      })
 
       // The browser threw this subscription away; stop writing to it.
       if (response.status === 404 || response.status === 410) {
@@ -240,6 +306,10 @@ async function refreshAndAlert(env: Env): Promise<void> {
       }
     }
 
+    // A dry run must leave the record of what is already breached alone,
+    // or the next real run would stay silent about a live crossing.
+    if (dryRun) continue
+
     if (gone) {
       await env.STORE.delete(key.name)
       await env.STORE.delete(STATE_PREFIX + id)
@@ -247,6 +317,8 @@ async function refreshAndAlert(env: Env): Promise<void> {
       await env.STORE.put(STATE_PREFIX + id, JSON.stringify(next))
     }
   }
+
+  return report
 }
 
 /** Fetches and stores a snapshot. Returns null when the fetch was too thin. */
