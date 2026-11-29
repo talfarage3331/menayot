@@ -9,7 +9,12 @@
  * it can without a backend: the user copies it out of the app once and pastes
  * it into the PUSH_REGISTRATIONS secret.
  *
- * Usage: node scripts/send-push.mjs <prices.json> <state-in> <state-out>
+ * Usage: node scripts/send-push.mjs <prices.json> <state-in> <state-out> [--test]
+ *
+ * --test sends one notification to every registration and changes no state.
+ * It exists so the owner can prove the chain works end to end the moment he
+ * has pasted the secrets, instead of waiting for a real price crossing and
+ * wondering which link is broken.
  *
  * Environment:
  *   VAPID_PRIVATE_KEY    required; the signing key. Without it this exits 0
@@ -30,9 +35,12 @@ const CONTACT = 'https://github.com/talfarage3331/menayot'
 const APP_URL = 'https://talfarage3331.github.io/menayot/'
 
 async function main() {
-  const [pricesPath, stateInPath, stateOutPath] = process.argv.slice(2)
-  if (!pricesPath || !stateOutPath) {
-    console.error('usage: node scripts/send-push.mjs <prices.json> <state-in> <state-out>')
+  const args = process.argv.slice(2)
+  const isTest = args.includes('--test')
+  const [pricesPath, stateInPath, stateOutPath] = args.filter((a) => !a.startsWith('--'))
+  // A test needs no prices and no state, so it takes no paths.
+  if (!isTest && (!pricesPath || !stateOutPath)) {
+    console.error('usage: node scripts/send-push.mjs <prices.json> <state-in> <state-out> [--test]')
     process.exit(1)
   }
 
@@ -43,6 +51,7 @@ async function main() {
   // the pipeline must keep working while push is still being set up.
   if (!privateKey || !registrationsRaw) {
     console.error('push not configured (VAPID_PRIVATE_KEY or PUSH_REGISTRATIONS missing); skipping')
+    if (isTest) process.exit(1)
     await writeFile(stateOutPath, JSON.stringify(await readState(stateInPath)) + '\n', 'utf8')
     return
   }
@@ -50,11 +59,19 @@ async function main() {
   const registrations = parseRegistrations(registrationsRaw)
   if (registrations.length === 0) {
     console.error('no usable registrations; skipping')
+    if (isTest) process.exit(1)
     await writeFile(stateOutPath, JSON.stringify(await readState(stateInPath)) + '\n', 'utf8')
     return
   }
 
   setVapidDetails(CONTACT, VAPID_PUBLIC_KEY, privateKey)
+
+  if (isTest) {
+    // A test touches no state, so which thresholds are recorded as already
+    // breached is left exactly as it was.
+    await sendTest(registrations)
+    return
+  }
 
   const quotes = JSON.parse(await readFile(pricesPath, 'utf8')).quotes ?? {}
   const previous = await readState(stateInPath)
@@ -122,6 +139,34 @@ async function main() {
 
   await writeFile(stateOutPath, JSON.stringify(next) + '\n', 'utf8')
   console.error(`push: ${sent} sent, ${failed} failed, ${gone} expired`)
+}
+
+/** One notification per registered device, to prove the chain works. */
+async function sendTest(registrations) {
+  let sent = 0
+  let failed = 0
+
+  for (const registration of registrations) {
+    const device = registration.device || 'device'
+    const payload = {
+      title: 'מניות — בדיקה',
+      body: `ההתראות עובדות. ${registration.alerts?.length ?? 0} גבולות רשומים למכשיר הזה.`,
+      tag: 'test',
+      url: APP_URL,
+    }
+
+    try {
+      await sendNotification(registration.subscription, JSON.stringify(payload), { TTL: 600 })
+      sent += 1
+      console.error(`test sent to ${device}`)
+    } catch (error) {
+      failed += 1
+      const status = error instanceof WebPushError ? error.statusCode : undefined
+      console.error(`test failed to ${device}: ${status ?? error?.message}`)
+    }
+  }
+
+  console.error(`test push: ${sent} sent, ${failed} failed`)
 }
 
 function parseRegistrations(raw) {

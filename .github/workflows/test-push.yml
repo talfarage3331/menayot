@@ -1,0 +1,32 @@
+name: Send a test push
+
+# Run by hand only. Its whole purpose is to answer "did the setup work?"
+# immediately, instead of waiting for a real price crossing and then having to
+# guess which link in the chain is broken.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      - name: Send one notification to every registered device
+        env:
+          VAPID_PRIVATE_KEY: ${{ secrets.VAPID_PRIVATE_KEY }}
+          PUSH_REGISTRATIONS: ${{ secrets.PUSH_REGISTRATIONS }}
+        # Unlike the price pipeline this is allowed to fail: a test that
+        # silently does nothing would be worse than useless.
+        run: node scripts/send-push.mjs --test

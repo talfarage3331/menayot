@@ -190,9 +190,31 @@ VAPID header present, `aes128gcm` payload, one notification per crossing,
 none on repeat passes, a fresh one after the price returns and crosses again,
 and clean no-ops for missing or malformed secrets.
 
+**To prove a setup works, run the `Send a test push` workflow by hand.** It
+sends one notification to every registered device, touches no state, and
+*fails* when the secrets are missing — a test that quietly does nothing would
+be worse than no test. Reach for it before debugging anything else; it tells
+you in thirty seconds whether the break is in the secrets, the subscription,
+or the price logic.
+
 **This scales to the owner and anyone who pastes their own code — not to
 strangers he shares the link with**, because their browsers have no way to
 deposit a subscription anywhere. That still needs a server.
+
+Two things are irreducible and should not be re-litigated:
+
+- **Granting notification permission happens on the device.** Nobody can do
+  it on a user's behalf; preventing exactly that is what the permission model
+  is for.
+- **Creating the repository secrets needs admin access**, which no tool
+  available here has. `gh` is restricted to search in this environment.
+
+`ntfy.sh` was tested as an account-free channel for depositing subscriptions
+automatically — it does send `access-control-allow-origin: *`, so a browser
+could write to it, but it answered 429 intermittently from this container on
+the very first request. That makes five free services in this project
+refusing or throttling cloud addresses. Do not build the registration path on
+one of them.
 
 ## How in-app alerts work, and their one real limit
 
