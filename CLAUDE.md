@@ -218,6 +218,49 @@ and a missing estimate.
 `POST /v1/admin/run?earnings=1` refreshes on demand, which is how to check a
 new key without waiting a day.
 
+### Who sees what
+
+Several people use this, so it matters which state is whose. **Nothing about
+one person's holdings or thresholds is shared with another**, and that was
+tested rather than assumed:
+
+| State | Scope | Key |
+| --- | --- | --- |
+| The portfolio | that browser alone | `localStorage` |
+| In-app breach state | that browser alone | `localStorage` |
+| Push subscription and its thresholds | that device alone | `sub:<hash of endpoint>` |
+| Which side of its band each threshold sits on | that device alone | `state:<hash of endpoint>` |
+| A synced portfolio | whoever holds the code | `portfolio:<code>` |
+| Prices, the catalogue, the earnings calendar | everyone | `prices`, `extra`, `earnings` |
+
+Proved against a Worker with two registered devices:
+
+- Two devices with **different bands on the same symbol** each got their own
+  verdict in one cycle — one `sent`, one `inside-band` — and only the crossed
+  one was delivered to.
+- **Each notification is encrypted to that device's own subscription key.**
+  The other device's key could not decrypt it; that was attempted, not
+  assumed.
+- Moving one device's band left the other's breach state alone, and
+  unregistering one device left the other registered and alerting.
+- Two sync codes returned only their own portfolio; an unused code is 404 and
+  a malformed one 400.
+
+What **is** shared, and should stay understood:
+
+- **The price snapshot is public.** A symbol somebody asked for through
+  `/v1/track` appears in it, so an unusual symbol reveals that *somebody*
+  follows it — never who. No request carries an identity.
+- **A sync code is the whole credential.** Whoever has it can read and write
+  that portfolio. The interface treats it as a secret for that reason.
+- A push endpoint is never returned by any route, but anyone who had one
+  could unregister that device or send it a test. Do not add a route that
+  lists or echoes endpoints.
+- `/v1/admin/log` spans devices. It records a **short subscription id, not
+  the device's own name for itself** — it exists to measure how long an alert
+  takes, which needs one device told apart from another, not whose phone it
+  is. Keep it that way.
+
 ### Sync
 
 `SyncPanel` stores the portfolio under a random 12-character code and uploads

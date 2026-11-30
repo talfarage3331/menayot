@@ -438,7 +438,11 @@ async function runCycle(
       })
       await appendLog(env, {
         at: new Date().toISOString(),
-        device: registration.device,
+        // The id, not the device's own name for itself. The log exists to
+        // measure how long an alert takes, and that needs one device told
+        // apart from another — not whose phone it is. Anyone holding the
+        // admin token can read this, so it carries as little as it can.
+        device: id.slice(0, 8),
         symbol: alert.symbol,
         side,
         price: quote.price,
