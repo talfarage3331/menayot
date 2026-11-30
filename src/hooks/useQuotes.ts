@@ -73,5 +73,9 @@ export function useQuotes(): QuotesState {
     }
   }, [refresh])
 
-  return { quotes, updatedAt, isLoading, error, refresh: () => void refresh() }
+  // Stable, so an effect elsewhere can depend on it without re-running on
+  // every render.
+  const trigger = useCallback(() => void refresh(), [refresh])
+
+  return { quotes, updatedAt, isLoading, error, refresh: trigger }
 }

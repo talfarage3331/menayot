@@ -4,11 +4,14 @@ import { parseNumber, parseOptionalNumber, formatMoney } from '../lib/money'
 import { SymbolPicker } from './SymbolPicker'
 import { searchSymbols } from '../lib/search'
 import { PercentButtons } from './PercentButtons'
+import { requestTracking } from '../lib/track'
 
 type Props = {
   /** The holding being edited, or null when adding a new one. */
   holding: Holding | null
   quotes: Record<string, Quote>
+  /** Called once a new symbol is being followed, so the feed is re-read. */
+  onTracked: () => void
   onSave: (draft: HoldingDraft) => void
   onDelete: (() => void) | null
   onClose: () => void
@@ -51,7 +54,7 @@ function fieldsFor(holding: Holding | null): Fields {
 }
 
 /** Bottom sheet for adding or editing a position and its price alerts. */
-export function HoldingForm({ holding, quotes, onSave, onDelete, onClose }: Props) {
+export function HoldingForm({ holding, quotes, onTracked, onSave, onDelete, onClose }: Props) {
   // App gives this component a key per position, so a fresh sheet always
   // mounts fresh and these initializers are the only reset needed.
   const [fields, setFields] = useState<Fields>(() => fieldsFor(holding))
@@ -60,6 +63,10 @@ export function HoldingForm({ holding, quotes, onSave, onDelete, onClose }: Prop
   )
   const [error, setError] = useState<string | null>(null)
   const [confirmingDelete, setConfirmingDelete] = useState(false)
+  // A symbol the feed does not carry yet, once the server has accepted it.
+  const [tracked, setTracked] = useState<Record<string, Quote>>({})
+  const [checking, setChecking] = useState(false)
+  const [trackNote, setTrackNote] = useState<string | null>(null)
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -76,7 +83,34 @@ export function HoldingForm({ holding, quotes, onSave, onDelete, onClose }: Prop
   // Looked up live so the sheet can tell the user whether this symbol is
   // tracked automatically, and hide the manual price field when it is.
   const typedSymbol = fields.symbol.trim().toUpperCase()
-  const quote = quotes[typedSymbol]
+  const quote = quotes[typedSymbol] ?? tracked[typedSymbol]
+
+  /**
+   * The catalogue cannot list everything, so an unknown symbol is a question
+   * for the server rather than a dead end: it checks with the quote provider
+   * and starts following anything real. A typo comes back as unknown.
+   */
+  const check = async () => {
+    setChecking(true)
+    setTrackNote(null)
+    const result = await requestTracking(typedSymbol)
+    setChecking(false)
+
+    if (!result.ok) {
+      setTrackNote(
+        result.reason === 'unknown'
+          ? 'לא נמצא סימול כזה. בדוק את האותיות.'
+          : result.reason === 'shape'
+            ? 'הסימול מכיל תווים שלא קיימים בסימולים.'
+            : 'אין כרגע חיבור לשרת. נסה שוב בעוד רגע.',
+      )
+      return
+    }
+
+    if (result.quote) setTracked((current) => ({ ...current, [typedSymbol]: result.quote as Quote }))
+    setTrackNote(null)
+    onTracked()
+  }
 
   // What the percentages are measured against: the live price when there is
   // one, otherwise whatever price the user typed in by hand.
@@ -182,9 +216,19 @@ export function HoldingForm({ holding, quotes, onSave, onDelete, onClose }: Prop
                 </span>
               </p>
             ) : (
-              <p className="-mt-1 text-xs text-muted">
-                לא במעקב אוטומטי — הזן מחיר ידנית.
-              </p>
+              <div className="-mt-1">
+                <p className="text-xs text-muted">
+                  {trackNote ?? 'הסימול לא ברשימה. אפשר לבדוק אותו מול הספק.'}
+                </p>
+                <button
+                  type="button"
+                  onClick={check}
+                  disabled={checking}
+                  className="mt-2 h-11 rounded-lg bg-card px-4 text-sm font-semibold text-sub ring-1 ring-line hover:bg-paper disabled:opacity-60"
+                >
+                  {checking ? 'בודק' : 'חפש ועקוב'}
+                </button>
+              </div>
             ))}
 
           <Field label="שם החברה" hint="לא חובה">

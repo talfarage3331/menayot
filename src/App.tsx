@@ -4,6 +4,7 @@ import { usePortfolio } from './hooks/usePortfolio'
 import { useQuotes } from './hooks/useQuotes'
 import { useEarnings } from './hooks/useEarnings'
 import { useAlerts } from './hooks/useAlerts'
+import { useTracking } from './hooks/useTracking'
 import { statsForPortfolio } from './lib/portfolio'
 import { Header } from './components/Header'
 import { SummaryCard } from './components/SummaryCard'
@@ -38,6 +39,9 @@ export default function App() {
   const feed = useQuotes()
   const { earnings } = useEarnings()
   const alerts = useAlerts(portfolio.holdings, feed.quotes)
+  // Anything held but missing from the feed gets asked about, so a symbol
+  // outside the catalogue starts carrying a live price by itself.
+  useTracking(portfolio.holdings, feed.quotes, feed.refresh)
   const [sheet, setSheet] = useState<Sheet>({ kind: 'closed' })
   // Open on a device with nothing in it, which is exactly when the steps are
   // wanted, and folded away once there is a portfolio to look at instead.
@@ -200,6 +204,7 @@ export default function App() {
           key={sheet.kind === 'edit' ? sheet.holding.id : 'new'}
           holding={sheet.kind === 'edit' ? sheet.holding : null}
           quotes={feed.quotes}
+          onTracked={feed.refresh}
           onSave={handleSave}
           onDelete={sheet.kind === 'edit' ? handleDelete : null}
           onClose={() => setSheet({ kind: 'closed' })}

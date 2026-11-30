@@ -54,6 +54,7 @@ a placeholder — never a real value. Account id `0bc8a25e796ce9a0b3f639d154d498
 | Endpoint | Does |
 | --- | --- |
 | `GET /v1/prices` | The current snapshot, with CORS. What the app reads. |
+| `POST /v1/track` | Follow a symbol the catalogue does not list. |
 | `POST /v1/register` | Stores a device's push subscription and its thresholds. |
 | `POST /v1/unregister` | Drops one. |
 | `POST /v1/test-push` | One notification now, so a user can prove it works. |
@@ -82,6 +83,53 @@ what it decided: `sent`, `already-breached`, `inside-band` or `no-price`.
 Add `?dry=1` to see the decisions without sending or touching state. Markets
 are shut most of the time, so without this the only way to check alert logic
 is to wait for a price to move.
+
+### What is tracked, and how it fits in the budget
+
+`scripts/universe.json` is a **catalogue of 725 instruments** — US stocks and
+ETFs, plus indices, commodities, currencies and crypto, each one checked
+against the provider before it went in. A few perfectly valid tickers return
+no price at all and were dropped; the file names them.
+
+The catalogue is far bigger than a single run can fetch: **a Workers
+invocation on the free plan may make 50 subrequests, and the provider takes
+20 symbols per request.** So `refreshPrices` does not fetch all of it:
+
+- Everything **anyone actually follows** — a push threshold, a synced
+  portfolio, a symbol asked for through `/v1/track` — is fetched **every
+  run**. Alerts are therefore never delayed by the size of the catalogue.
+- The rest rotates **one slice of 360 at a time**, chosen by the clock
+  (`Math.floor(Date.now()/120_000) % slices`) so no cursor has to be stored
+  and consecutive cron ticks take consecutive slices. A full pass takes about
+  six minutes.
+- Each run **merges into** the stored snapshot rather than replacing it, so a
+  symbol keeps its last price between its slices.
+
+Do not "simplify" this back into fetching the whole list: at 725 symbols that
+is 37 subrequests, and a cycle that also has to send notifications would run
+out of budget and fail outright.
+
+### Following something that is not in the catalogue
+
+`POST /v1/track {symbol}` is the answer to "it does not recognise my stock",
+and it means **nobody has to edit a file in the repository and wait for a
+deploy**. The Worker checks the symbol against the provider before accepting
+it, so a typo comes back `404 unknown` rather than being followed forever,
+and a bad shape comes back `400 shape`.
+
+Two things call it, both by themselves:
+
+- `useTracking` asks about any holding missing from the feed, once per
+  session. That is what makes a restored backup or a synced portfolio full of
+  unusual symbols start working on its own — and it refreshes the Worker's
+  record of interest, so a symbol still held never ages out.
+- `HoldingForm` offers a "חפש ועקוב" button when a typed symbol is unknown.
+
+Accepted symbols live under the `extra` key, capped at 120 and dropped after
+21 days without a mention. They are fetched every run, like anything else
+followed. A symbol already in the catalogue is answered from the snapshot, or
+fetched on the spot if its slice has not come round yet — nobody should wait
+on a rotation they cannot see.
 
 ### Why prices moved here
 
@@ -264,6 +312,7 @@ src/
     quotes.ts           Fetching the price feed, resolving a holding's price
     earnings.ts         Reading the Worker's calendar; date and figure text
     search.ts           Finding a symbol by ticker or company name    (pure)
+    track.ts            Asking the Worker to follow a new symbol
     storage.ts          localStorage, validation, v1→v2 migration
     notify.ts           Notification permission and display
     backup.ts           Export and restore the portfolio as a JSON file
@@ -274,6 +323,7 @@ src/
     useQuotes.ts        Keeps the price feed current (timer + on refocus)
     useEarnings.ts      Loads the earnings calendar (on mount + on refocus)
     useAlerts.ts        Runs detection and raises notifications
+    useTracking.ts      Asks the Worker about holdings the feed is missing
   components/           One component per file, presentational
   App.tsx               Composition and the edit sheet's open state
   main.tsx              Mounts App inside ErrorBoundary
@@ -477,5 +527,4 @@ provider; CI does not.
 2. **Price history and a chart** of portfolio value over time. Would need the
    price Action to append to a history file rather than replace it.
 3. **Dividends and fees** in the profit calculation.
-4. **A way to request a symbol** without editing `universe.json`.
-5. **Earnings beyond 45 days**, and past results rather than only the next one.
+4. **Earnings beyond 45 days**, and past results rather than only the next one.

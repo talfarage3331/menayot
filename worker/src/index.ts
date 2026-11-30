@@ -38,6 +38,23 @@ const STATE_PREFIX = 'state:'
 const PORTFOLIO_PREFIX = 'portfolio:'
 const KEY_LOG = 'sendlog'
 const KEY_EARNINGS = 'earnings'
+const KEY_EXTRA = 'extra'
+
+/**
+ * A Workers invocation on the free plan may make 50 subrequests, and the
+ * quote provider takes 20 symbols per request. The catalogue is far larger
+ * than that, so each run fetches everything anyone actually follows plus one
+ * rotating slice of the rest. Alerts are therefore never delayed by the size
+ * of the catalogue, and the catalogue is still current within a few minutes.
+ */
+const BATCHES_PER_RUN = 18
+const SLICE_SIZE = BATCHES_PER_RUN * 20
+/** Symbols requested through /v1/track, newest kept when over. */
+const MAX_EXTRA = 120
+/** An extra nobody has asked about in this long is dropped. */
+const EXTRA_TTL_DAYS = 21
+/** What a symbol may look like: AAPL, BRK-B, ^GSPC, BTC-USD, GC=F, TA35.TA */
+const SYMBOL_SHAPE = /^\^?[A-Z0-9][A-Z0-9.=-]{0,14}$/
 
 /** How many recent sends to keep, so the scheduler's work is observable. */
 const LOG_SIZE = 20
@@ -104,6 +121,8 @@ async function route(
       devices: (await env.STORE.list({ prefix: SUB_PREFIX })).keys.length,
       pushConfigured: Boolean(env.VAPID_PRIVATE_KEY),
       earningsConfigured: Boolean(env.ALPHAVANTAGE_KEY),
+      catalogue: universe.symbols.length,
+      requested: Object.keys(await readExtras(env)).length,
     })
   }
 
@@ -137,6 +156,50 @@ async function route(
     return new Response(stored, {
       headers: { 'content-type': 'application/json', 'cache-control': 'public, max-age=1800' },
     })
+  }
+
+  /**
+   * Follow something the catalogue does not list.
+   *
+   * Nobody should have to wait for a file in the repository to be edited
+   * before their ETF, index or fund has a price. The symbol is checked
+   * against the provider before it is accepted, so a typo is told apart from
+   * a real instrument, and the quote comes straight back so the app can show
+   * it without waiting for the next refresh.
+   */
+  if (path === '/v1/track' && request.method === 'POST') {
+    const { symbol: raw } = (await request.json().catch(() => ({}))) as { symbol?: string }
+    const symbol = typeof raw === 'string' ? raw.trim().toUpperCase() : ''
+
+    if (!SYMBOL_SHAPE.test(symbol)) {
+      return Response.json({ ok: false, reason: 'shape' }, { status: 400 })
+    }
+
+    const snapshot = await readPrices(env)
+    const inCatalogue = universe.symbols.includes(symbol)
+    let quote = snapshot?.quotes[symbol]
+
+    // Missing from the snapshot means either something outside the catalogue
+    // or something inside it whose slice has not come round yet. Both are
+    // answered the same way: ask the provider now rather than making someone
+    // wait for a rotation they cannot see.
+    if (!quote) {
+      const probe = await fetchQuotes([symbol])
+      quote = probe.quotes[symbol]
+      if (!quote) return Response.json({ ok: false, reason: 'unknown' }, { status: 404 })
+
+      if (snapshot) {
+        snapshot.quotes[symbol] = quote
+        snapshot.count = Object.keys(snapshot.quotes).length
+        await env.STORE.put(KEY_PRICES, JSON.stringify(snapshot))
+      }
+    }
+
+    // Only something outside the catalogue needs remembering; the catalogue
+    // is fetched on its own account.
+    if (!inCatalogue) await rememberExtra(env, symbol)
+
+    return Response.json({ ok: true, known: inCatalogue, quote })
   }
 
   if (path === '/v1/register' && request.method === 'POST') {
@@ -471,19 +534,76 @@ async function watchedSymbols(env: Env): Promise<string[]> {
   return [...symbols]
 }
 
-/** Fetches and stores a snapshot. Returns null when the fetch was too thin. */
+/**
+ * Fetches a run's worth of quotes and merges them into the stored snapshot.
+ *
+ * Everything someone follows — a push threshold, a synced portfolio, a symbol
+ * asked for through /v1/track — is fetched every single run. The rest of the
+ * catalogue rotates one slice at a time, chosen by the clock so no cursor has
+ * to be stored, and keeps whatever price it last had in between. That is what
+ * lets the catalogue be large without an alert ever waiting behind it.
+ *
+ * Returns null only when the run brought back so little that overwriting
+ * would silence alerts.
+ */
 async function refreshPrices(env: Env): Promise<PriceSnapshot | null> {
-  const snapshot = await fetchQuotes(universe.symbols)
+  const previous = await readPrices(env)
+  const extras = Object.keys(await readExtras(env))
+  const followed = new Set([...(await watchedSymbols(env)), ...extras])
 
-  // A pass that got almost nothing would otherwise overwrite good prices with
-  // a near-empty one and silence every alert.
-  if (snapshot.count < universe.symbols.length / 2) {
-    console.error(`only ${snapshot.count} symbols resolved; keeping the previous snapshot`)
-    return null
+  const rest = universe.symbols.filter((symbol) => !followed.has(symbol))
+  const slices = Math.max(1, Math.ceil(rest.length / SLICE_SIZE))
+  // Two minutes is the cron interval, so consecutive runs take the next slice.
+  const index = Math.floor(Date.now() / 120_000) % slices
+  const slice = rest.slice(index * SLICE_SIZE, (index + 1) * SLICE_SIZE)
+
+  const wanted = [...followed, ...slice]
+  const fresh = await fetchQuotes(wanted)
+
+  // A run that got almost nothing means the provider is refusing, not that
+  // every price vanished.
+  if (fresh.count < wanted.length / 2) {
+    console.error(`only ${fresh.count} of ${wanted.length} resolved; keeping the previous snapshot`)
+    return previous
+  }
+
+  const quotes = { ...(previous?.quotes ?? {}), ...fresh.quotes }
+  const snapshot: PriceSnapshot = {
+    updatedAt: new Date().toISOString(),
+    count: Object.keys(quotes).length,
+    quotes,
   }
 
   await env.STORE.put(KEY_PRICES, JSON.stringify(snapshot))
   return snapshot
+}
+
+/** Symbols asked for through /v1/track, each with when it was last asked for. */
+async function readExtras(env: Env): Promise<Record<string, string>> {
+  try {
+    return JSON.parse((await env.STORE.get(KEY_EXTRA)) ?? '{}') as Record<string, string>
+  } catch {
+    return {}
+  }
+}
+
+/**
+ * Records interest in a symbol, keeping the most recently asked-for ones and
+ * dropping any nobody has mentioned for weeks. Interest is refreshed every
+ * time the app finds one of its holdings missing from the snapshot, so a
+ * symbol in use never ages out.
+ */
+async function rememberExtra(env: Env, symbol: string): Promise<void> {
+  const extras = await readExtras(env)
+  extras[symbol] = new Date().toISOString()
+
+  const cutoff = Date.now() - EXTRA_TTL_DAYS * 86_400_000
+  const kept = Object.entries(extras)
+    .filter(([, at]) => new Date(at).getTime() > cutoff)
+    .sort((a, b) => b[1].localeCompare(a[1]))
+    .slice(0, MAX_EXTRA)
+
+  await env.STORE.put(KEY_EXTRA, JSON.stringify(Object.fromEntries(kept)))
 }
 
 function ageMinutes(iso: string): number {
