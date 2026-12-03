@@ -4,10 +4,13 @@ compatibility_date = "2026-11-01"
 # No compatibility flags: the push crypto is Web Crypto only.
 
 [triggers]
-# Every two minutes while US markets are open, covering EST and EDT plus a
-# little either side. Cloudflare honours this, unlike the scheduler this
-# replaces. Outside these hours prices do not move, so nothing runs.
-crons = ["*/2 13-22 * * 1-5", "23 10 * * *"]
+# Every two minutes, weekdays, 07:00-22:59 UTC: Tel Aviv from its open
+# (09:59 Israel time is 06:59 UTC in summer, 07:59 in winter; it has traded
+# Monday to Friday since January 2026) through the whole US session in both
+# EST and EDT. Cloudflare honours this, unlike the scheduler this replaces.
+# 480 runs a day at one KV list and one write each, against a free limit of
+# 1,000 of each. Must match inSession() in src/index.ts.
+crons = ["*/2 7-22 * * 1-5", "23 10 * * *"]
 
 [[kv_namespaces]]
 binding = "STORE"

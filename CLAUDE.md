@@ -100,8 +100,8 @@ proxy-injected token; do that before and after any change to the cycle.
 
 | Per day | Limit | Before (Dec 2) | Designed for now |
 | --- | --- | --- | --- |
-| KV `list` | 1,000 | **903** | **~300**, measured |
-| KV `write` | 1,000 | 595 | **~300**, measured |
+| KV `list` | 1,000 | **903** | **~480** — one per run, 480 runs |
+| KV `write` | 1,000 | 595 | **~480** — one per run, 480 runs |
 | Subrequests per invocation | 50 | ~19 | ≤ 20 + pushes |
 
 "Measured" means Cloudflare's per-minute counts for the twenty minutes after
@@ -127,7 +127,9 @@ and freezes every price and alert. Where it came from, and what replaced it:
   120. It polls every 120 now, and still refreshes the moment it is opened.
 - `/health` listed devices on every call; that is opt-in now.
 
-Session means the cron's own window: weekdays, 13:00–22:59 UTC (`inSession`).
+Session means the cron's own window: weekdays, 07:00–22:59 UTC (`inSession`),
+which is 480 runs a day. It was 13:00–22:59 until Tel Aviv was added — see
+below — and the per-run cost was measured at that size: one list, one write.
 
 ### What is tracked
 
@@ -194,6 +196,15 @@ currency has no rate is **left out and counted**, and the summary says so —
 adding shekels to dollars as if they were the same is worse than a total
 that admits it is missing something.
 
+**Alerts on Tel Aviv shares were proved end to end**: a floor of ₪80 on
+LUMI.TA at ₪74.24 was sent once, decrypted, and read "לאומי ירדה אל מתחת
+ל־₪80.00. המחיר כעת ₪74.24."; the next run stayed silent; a ceiling of ₪130
+on TEVA.TA at ₪132.90 fired with "עלתה אל מעל". The app sends each
+holding's name with its thresholds, and `labelFor` uses it in the
+notification **only when it is Hebrew** — a Latin name like "Apple Inc."
+next to a Hebrew verb is laid out by the phone, not by this app, so US
+stocks keep their ticker.
+
 `lib/names.ts` holds Hebrew names: Tel Aviv listings are **shown** by them
 ("לאומי", not "BK LEUMI LE ISRAEL"), and a handful of US names are there
 for **search only** ("אפל" finds AAPL, which still reads "Apple Inc."). A
@@ -207,7 +218,15 @@ GitHub granted 3 scheduled runs out of roughly 120 requested over two days.
 That pipeline is deleted; do not resurrect it, and do not run a second sender
 anywhere, or every alert arrives twice.
 
-Cron is `*/2 13-22 * * 1-5` — every two minutes while US markets are open.
+Cron is `*/2 7-22 * * 1-5` — every two minutes, weekdays, from Tel Aviv's
+open to the US close. **Tel Aviv has traded Monday to Friday since January
+2026**, roughly 09:59–17:15 Israel time (Friday to about 14:00), which is
+06:59 or 07:59 UTC depending on Israeli summer time. When the window was
+still 13:00 UTC, the first five hours of every Tel Aviv session had no cron
+at all, so an alert on an Israeli stock could not fire before 15:00 Israel
+time. Before New York opens (`usOpen`), the rotation only covers what is
+trading then — `.TA`, currencies, futures, crypto — since refetching closed
+US prices spends provider requests for nothing.
 **Cloudflare honours it**: with the schedule temporarily set to every minute,
 three unattended refreshes were observed by polling `/health`, which never
 triggers a refresh itself.

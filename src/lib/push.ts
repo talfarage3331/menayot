@@ -25,6 +25,8 @@ const TIMEOUT_MS = 15_000
 /** One holding's thresholds, in the shape the Worker expects. */
 export type PushAlert = {
   symbol: string
+  /** Shown in the notification when it is Hebrew — "לאומי", not "LUMI.TA". */
+  name: string
   low: number | null
   high: number | null
 }
@@ -134,6 +136,7 @@ export async function sendTestPush(): Promise<void> {
 export function alertsFor(holdings: Holding[]): PushAlert[] {
   return holdings.filter(hasAlerts).map((holding) => ({
     symbol: holding.symbol,
+    name: holding.name.slice(0, 40),
     low: holding.alertLow,
     high: holding.alertHigh,
   }))

@@ -89,7 +89,7 @@ const IN_SESSION_BLOCKING_MINUTES = 6
 /** Outside trading hours prices barely move, and every refresh costs quota. */
 const OFF_SESSION_BEHIND_MINUTES = 15
 
-type Alert = { symbol: string; low: number | null; high: number | null }
+type Alert = { symbol: string; name?: string; low: number | null; high: number | null }
 type Registration = {
   device: string
   subscription: PushSubscription
@@ -482,10 +482,11 @@ async function runCycle(
       }
 
       const threshold = side === 'high' ? alert.high : alert.low
+      const label = labelFor(alert)
       const response = await push(env, registration.subscription, {
-        title: `${alert.symbol} ${side === 'high' ? '▲' : '▼'}`,
+        title: `${label} ${side === 'high' ? '▲' : '▼'}`,
         body:
-          `${alert.symbol} ${side === 'high' ? 'עלתה אל מעל' : 'ירדה אל מתחת'} ` +
+          `${label} ${side === 'high' ? 'עלתה אל מעל' : 'ירדה אל מתחת'} ` +
           `ל־${money(threshold, quote.currency)}. המחיר כעת ${money(quote.price, quote.currency)}.`,
         tag: `${alert.symbol}:${side}`,
         url: APP_URL,
@@ -541,13 +542,30 @@ function canonical(state: Record<string, string>): string {
 }
 
 /**
- * The cron's own window: weekdays, 13:00 to 22:59 UTC. Covers the US session
- * in both EST and EDT with a little either side.
+ * The cron's own window: weekdays, 07:00 to 22:59 UTC. Tel Aviv opens first
+ * (it trades Monday to Friday since January 2026, from 06:59 or 07:59 UTC
+ * depending on Israeli summer time) and the US session runs to the end, in
+ * both EST and EDT. Must match the cron in wrangler.toml.
  */
 function inSession(now: Date): boolean {
   const day = now.getUTCDay()
   const hour = now.getUTCHours()
-  return day >= 1 && day <= 5 && hour >= 13 && hour <= 22
+  return day >= 1 && day <= 5 && hour >= 7 && hour <= 22
+}
+
+/**
+ * Before New York opens, only some of the catalogue is moving: Tel Aviv,
+ * currencies, futures and crypto. Rotating the US stocks then fetches the
+ * same closed prices again and again, and spends provider requests that a
+ * 429 would punish. So the morning rotates only what is actually trading.
+ * Followed symbols are fetched every run regardless, whatever they are.
+ */
+function usOpen(now: Date): boolean {
+  return now.getUTCDay() >= 1 && now.getUTCDay() <= 5 && now.getUTCHours() >= 13
+}
+
+function tradesBeforeNewYork(symbol: string): boolean {
+  return symbol.endsWith('.TA') || symbol.includes('=') || symbol.endsWith('-USD')
 }
 
 /**
@@ -650,7 +668,10 @@ async function refreshPrices(
   const followed = [...new Set([...alertSymbols, ...ALWAYS, ...byRecency])].slice(0, MAX_FOLLOWED)
   const followedSet = new Set(followed)
 
-  const rest = universe.symbols.filter((symbol) => !followedSet.has(symbol))
+  const now = new Date()
+  const rest = universe.symbols.filter(
+    (symbol) => !followedSet.has(symbol) && (usOpen(now) || tradesBeforeNewYork(symbol)),
+  )
   const rotateBatches = Math.max(1, BATCHES_PER_RUN - Math.ceil(followed.length / 20))
   const sliceSize = rotateBatches * 20
   const slices = Math.max(1, Math.ceil(rest.length / sliceSize))
@@ -775,6 +796,17 @@ async function follow(
     fetched,
     unknown: symbols.filter((symbol) => !quotes[symbol]),
   }
+}
+
+/**
+ * What a notification calls the stock. A Hebrew name when the app sent one —
+ * "לאומי" reads better on a lock screen than "LUMI.TA" — and the ticker
+ * otherwise. A Latin company name is not used: "Apple Inc. ירדה" mixes two
+ * directions in a line the phone, not this app, lays out.
+ */
+function labelFor(alert: Alert): string {
+  const name = typeof alert.name === 'string' ? alert.name.trim().slice(0, 40) : ''
+  return /[\u0590-\u05ff]/.test(name) ? name : alert.symbol
 }
 
 function ageMinutes(iso: string): number {
