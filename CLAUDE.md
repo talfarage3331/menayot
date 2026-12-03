@@ -100,9 +100,14 @@ proxy-injected token; do that before and after any change to the cycle.
 
 | Per day | Limit | Before (Dec 2) | Designed for now |
 | --- | --- | --- | --- |
-| KV `list` | 1,000 | **903** | ~300 |
-| KV `write` | 1,000 | 595 | ~310 |
+| KV `list` | 1,000 | **903** | **~300**, measured |
+| KV `write` | 1,000 | 595 | **~300**, measured |
 | Subrequests per invocation | 50 | ~19 | ≤ 20 + pushes |
+
+"Measured" means Cloudflare's per-minute counts for the twenty minutes after
+the change: 10 lists and 10 writes for 10 cron runs, against 180 lists and
+130 writes in two hours before it. Three consecutive runs then fetched
+395/395, 396/396 and 395/395 symbols with no failed batch.
 
 903 of 1,000 lists was one busy day from a cycle that throws on `list()`
 and freezes every price and alert. Where it came from, and what replaced it:
@@ -140,7 +145,8 @@ most **20 batches** a run:
   reported holding (the `followed` map).
 - **The rest rotates** in the remaining batches, one slice per run, chosen by
   the clock (`Math.floor(Date.now()/120_000) % slices`) so no cursor is
-  stored. A full pass takes about six minutes.
+  stored. A full pass takes two or three runs — four to six minutes —
+  depending on how many batches the followed symbols take.
 - Each run **merges into** the stored snapshot, so a symbol keeps its last
   price between its slices.
 - Batches go out **five at a time**, not all at once — a burst of eighteen is
