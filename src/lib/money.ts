@@ -1,27 +1,40 @@
 /**
- * "$1,234.50" — always rendered left-to-right, even inside the RTL layout.
+ * "$1,234.50", "₪61.20" — always rendered left-to-right, even inside the RTL
+ * layout, and always in the instrument's own currency: a Tel Aviv share is
+ * priced in shekels and must never be shown with a dollar sign.
  *
  * Formatted with en-US rather than he-IL on purpose. Hebrew currency output
  * puts the symbol after the digits and threads invisible right-to-left marks
  * through the string; inside a dir="ltr" element those marks reorder it and
- * the symbol lands in the wrong place. Dollar amounts are written "$1,234.50"
- * anyway, and every caller wraps this in dir="ltr".
+ * the symbol lands in the wrong place. With en-US the symbol leads for every
+ * currency, which keeps one rule for the whole app, and every caller wraps
+ * this in dir="ltr".
  *
  * The mark strip stays as a guard in case a runtime adds marks of its own.
  */
-export function formatMoney(amount: number): string {
-  return new Intl.NumberFormat('en-US', {
-    style: 'currency',
-    currency: 'USD',
-    maximumFractionDigits: 2,
-  })
-    .format(amount)
-    .replace(/[\u200e\u200f]/g, '')
+export function formatMoney(amount: number, currency = 'USD'): string {
+  let text: string
+  try {
+    text = new Intl.NumberFormat('en-US', {
+      style: 'currency',
+      currency,
+      maximumFractionDigits: 2,
+    }).format(amount)
+  } catch {
+    // An unrecognised code still deserves a readable number.
+    text = `${amount.toFixed(2)} ${currency}`
+  }
+  return text.replace(/[\u200e\u200f]/g, '')
+}
+
+/** "$", "₪", "€" — for a field label like "מחיר קנייה (₪)". */
+export function currencySymbol(currency = 'USD'): string {
+  return formatMoney(0, currency).replace(/[\d.,\s]/g, '') || currency
 }
 
 /** Same as formatMoney but with an explicit + for gains. */
-export function formatSignedMoney(amount: number): string {
-  const formatted = formatMoney(Math.abs(amount))
+export function formatSignedMoney(amount: number, currency = 'USD'): string {
+  const formatted = formatMoney(Math.abs(amount), currency)
   if (amount > 0) return `+${formatted}`
   if (amount < 0) return `-${formatted}`
   return formatted

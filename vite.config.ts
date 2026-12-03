@@ -19,6 +19,9 @@ export default defineConfig({
       srcDir: 'src',
       filename: 'sw.ts',
       registerType: 'autoUpdate',
+      // Registered by src/lib/update.ts instead, which also checks for a new
+      // version whenever the installed app comes back to the foreground.
+      injectRegister: false,
       includeAssets: ['favicon.svg', 'apple-touch-icon.png'],
       manifest: {
         id: BASE,

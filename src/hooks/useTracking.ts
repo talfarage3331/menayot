@@ -1,50 +1,50 @@
 import { useEffect, useRef } from 'react'
 import type { Holding, Quote } from '../types'
-import { requestTracking } from '../lib/track'
+import { followSymbols } from '../lib/track'
 
 /**
- * Makes sure everything in the portfolio has a live price.
+ * Keeps the server fetching everything this device holds.
  *
- * A holding whose symbol is missing from the feed is either something outside
- * the catalogue or something that was typed by hand. Either way the server
- * can be asked about it, and if the provider knows it, it is followed from
- * then on. Asking also refreshes the server's record of interest, so a symbol
- * somebody still holds never ages out of the list.
+ * Once the first feed has arrived, every held symbol is reported in a single
+ * request. That does two things: it puts them on the list the server fetches
+ * every run, so this phone's prices are as fresh as anyone's; and anything the
+ * feed was missing — a fund outside the catalogue, a Tel Aviv share, a symbol
+ * restored from a backup — comes back with a price straight away.
  *
- * Each symbol is asked about once per session; a symbol the provider does not
- * know stays priced by hand and is not asked about again.
+ * A symbol is reported once per session. One the provider does not know is
+ * not asked about again; one that failed for want of a connection is retried
+ * the next time the holdings change.
  */
 export function useTracking(
   holdings: Holding[],
   quotes: Record<string, Quote>,
   onTracked: () => void,
 ): void {
-  const asked = useRef(new Set<string>())
+  const reported = useRef(new Set<string>())
   const pending = useRef(false)
+  const ready = Object.keys(quotes).length > 0
 
   useEffect(() => {
-    // Nothing to compare against until the first feed has arrived.
-    if (Object.keys(quotes).length === 0 || pending.current) return
+    if (!ready || pending.current) return
 
-    const missing = holdings
-      .map((holding) => holding.symbol)
-      .filter((symbol) => symbol && !quotes[symbol] && !asked.current.has(symbol))
-
-    if (missing.length === 0) return
+    const fresh = [...new Set(holdings.map((holding) => holding.symbol))].filter(
+      (symbol) => symbol && !reported.current.has(symbol),
+    )
+    if (fresh.length === 0) return
 
     pending.current = true
+    for (const symbol of fresh) reported.current.add(symbol)
+
     void (async () => {
-      let found = false
-      for (const symbol of missing) {
-        asked.current.add(symbol)
-        const result = await requestTracking(symbol)
-        if (result.ok) found = true
-        // A symbol the server has never heard of should not be retried; one
-        // that failed for want of a connection can be, next session.
-        else if (result.reason === 'offline') asked.current.delete(symbol)
-      }
+      const result = await followSymbols(fresh)
       pending.current = false
-      if (found) onTracked()
+      if (result === null) {
+        for (const symbol of fresh) reported.current.delete(symbol)
+        return
+      }
+      if (Object.keys(result.quotes).length > 0) onTracked()
     })()
-  }, [holdings, quotes, onTracked])
+    // Depends on whether quotes have arrived, not on every price change:
+    // a refresh every two minutes must not re-run this.
+  }, [holdings, ready, onTracked])
 }

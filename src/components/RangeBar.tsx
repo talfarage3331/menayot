@@ -6,6 +6,7 @@ type Props = {
   low: number | null | undefined
   high: number | null | undefined
   price: number
+  currency?: string
 }
 
 /**
@@ -17,7 +18,7 @@ type Props = {
  * A number line that ran right to left would be read backwards by anyone used
  * to a chart.
  */
-export function RangeBar({ label, low, high, price }: Props) {
+export function RangeBar({ label, low, high, price, currency = 'USD' }: Props) {
   const position = positionInRange(price, low, high)
   if (position === null) return null
 
@@ -38,9 +39,9 @@ export function RangeBar({ label, low, high, price }: Props) {
       </div>
 
       <div dir="ltr" className="mt-1.5 flex justify-between text-xs tabular-nums text-muted">
-        <span>{formatMoney(low as number)}</span>
-        <span className="font-semibold text-sub">{formatMoney(price)}</span>
-        <span>{formatMoney(high as number)}</span>
+        <span>{formatMoney(low as number, currency)}</span>
+        <span className="font-semibold text-sub">{formatMoney(price, currency)}</span>
+        <span>{formatMoney(high as number, currency)}</span>
       </div>
     </div>
   )

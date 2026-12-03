@@ -67,8 +67,8 @@ export function HoldingRow({ holding, quotes, earnings, onSelect, onEditAlerts }
 
           <p dir="ltr" className="mt-1 text-right text-xs text-muted tabular-nums">
             {isWatchOnly
-              ? formatMoney(stats.price)
-              : `${formatNumber(holding.quantity)} × ${formatMoney(stats.price)}`}
+              ? formatMoney(stats.price, stats.currency)
+              : `${formatNumber(holding.quantity)} × ${formatMoney(stats.price, stats.currency)}`}
           </p>
 
           {!live && <p className="mt-1 text-xs text-muted">מחיר ידני</p>}
@@ -86,7 +86,7 @@ export function HoldingRow({ holding, quotes, earnings, onSelect, onEditAlerts }
           ) : (
             <>
               <p dir="ltr" className="text-base font-semibold text-head tabular-nums">
-                {formatMoney(stats.value)}
+                {formatMoney(stats.value, stats.currency)}
               </p>
               <p dir="ltr" className={`text-sm font-semibold tabular-nums ${tone(stats.profit)}`}>
                 {formatSignedPercent(stats.profitRatio)}
@@ -103,6 +103,7 @@ export function HoldingRow({ holding, quotes, earnings, onSelect, onEditAlerts }
 
       <AlertBand
         price={stats.price}
+        currency={stats.currency}
         low={holding.alertLow}
         high={holding.alertHigh}
         breached={breachedSide}

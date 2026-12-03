@@ -11,6 +11,12 @@
 /** The provider rejects more than 20 symbols in one request. */
 const BATCH_SIZE = 20
 const TIMEOUT_MS = 15_000
+/**
+ * How many requests are in flight at once. Firing all eighteen together is
+ * the kind of burst a provider answers with 429; a few at a time is barely
+ * slower, since each takes about 60ms.
+ */
+const CONCURRENCY = 5
 
 export type Quote = {
   price: number
@@ -32,23 +38,49 @@ export type PriceSnapshot = {
   quotes: Record<string, Quote>
 }
 
-export async function fetchQuotes(symbols: string[]): Promise<PriceSnapshot> {
+export type FetchStats = {
+  wanted: number
+  got: number
+  batches: number
+  failedBatches: number
+  /** HTTP statuses of failed batches, so a 429 is told apart from a timeout. */
+  failures: string[]
+}
+
+export async function fetchQuotes(
+  symbols: string[],
+): Promise<{ quotes: Record<string, Quote>; stats: FetchStats }> {
   const quotes: Record<string, Quote> = {}
-
-  // Batches run together: they are independent, and a cron minute is short.
+  const failures: string[] = []
   const batches = chunk(symbols, BATCH_SIZE)
-  const results = await Promise.allSettled(batches.map(fetchBatch))
 
-  for (const result of results) {
-    if (result.status === 'fulfilled') Object.assign(quotes, result.value)
+  for (const group of chunk(batches, CONCURRENCY)) {
+    const results = await Promise.allSettled(group.map(fetchBatch))
+    for (const result of results) {
+      if (result.status === 'fulfilled') Object.assign(quotes, result.value)
+      else failures.push(String(result.reason?.message ?? result.reason).slice(0, 40))
+    }
   }
 
   return {
-    updatedAt: new Date().toISOString(),
-    count: Object.keys(quotes).length,
     quotes,
+    stats: {
+      wanted: symbols.length,
+      got: Object.keys(quotes).length,
+      batches: batches.length,
+      failedBatches: failures.length,
+      failures,
+    },
   }
 }
+
+/**
+ * Some exchanges quote in a hundredth of their currency: Tel Aviv in agorot
+ * (ILA), London in pence (GBp), Johannesburg in cents (ZAc). Left alone, a
+ * Teva share at 6,000 agorot would read as ₪6,000. Every price is brought to
+ * the main unit here, once, so nothing downstream has to know.
+ */
+const MINOR_UNITS: Record<string, string> = { ILA: 'ILS', GBp: 'GBP', GBX: 'GBP', ZAc: 'ZAR' }
 
 async function fetchBatch(symbols: string[]): Promise<Record<string, Quote>> {
   const url =
@@ -77,19 +109,25 @@ async function fetchBatch(symbols: string[]): Promise<Record<string, Quote>> {
     // Skipping them beats publishing a hole dressed up as a number.
     if (typeof symbol !== 'string' || typeof price !== 'number') continue
 
+    const rawCurrency = typeof meta?.currency === 'string' ? meta.currency : 'USD'
+    const major = MINOR_UNITS[rawCurrency]
+    const scale = major ? 0.01 : 1
+    const scaled = (value: unknown) =>
+      typeof value === 'number' && Number.isFinite(value) ? round(value * scale) : null
+
     quotes[symbol] = {
-      price: round(price),
-      previousClose: round(meta?.chartPreviousClose),
-      currency: typeof meta?.currency === 'string' ? meta.currency : 'USD',
+      price: scaled(price) as number,
+      previousClose: scaled(meta?.chartPreviousClose),
+      currency: major ?? rawCurrency,
       name:
         (typeof meta?.shortName === 'string' && meta.shortName) ||
         (typeof meta?.longName === 'string' && meta.longName) ||
         '',
       at: typeof meta?.regularMarketTime === 'number' ? meta.regularMarketTime : null,
-      dayHigh: round(meta?.regularMarketDayHigh),
-      dayLow: round(meta?.regularMarketDayLow),
-      yearHigh: round(meta?.fiftyTwoWeekHigh),
-      yearLow: round(meta?.fiftyTwoWeekLow),
+      dayHigh: scaled(meta?.regularMarketDayHigh),
+      dayLow: scaled(meta?.regularMarketDayLow),
+      yearHigh: scaled(meta?.fiftyTwoWeekHigh),
+      yearLow: scaled(meta?.fiftyTwoWeekLow),
       volume: typeof meta?.regularMarketVolume === 'number' ? meta.regularMarketVolume : null,
       exchange: typeof meta?.fullExchangeName === 'string' ? meta.fullExchangeName : null,
     }
@@ -103,8 +141,6 @@ function chunk<T>(items: T[], size: number): T[][] {
   return out
 }
 
-function round(value: unknown): number | null {
-  return typeof value === 'number' && Number.isFinite(value)
-    ? Math.round(value * 10000) / 10000
-    : null
+function round(value: number): number {
+  return Math.round(value * 10000) / 10000
 }

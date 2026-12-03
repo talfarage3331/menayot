@@ -47,6 +47,12 @@ it turned out to be one small server rather than three workarounds.
 
 **Live:** `https://menayot.talfarage3331.workers.dev`
 **Deploy:** `cd worker && CLOUDFLARE_ACCOUNT_ID=<id> CLOUDFLARE_API_TOKEN=proxy-injected npx wrangler deploy`
+**Typecheck first:** `cd worker && npm run check`. Wrangler bundles with esbuild and
+**does not typecheck** — a rewrite once deleted two helper functions and
+deployed cleanly; every cycle would have thrown a ReferenceError and frozen
+all prices. `npm run check` generates the Workers types and runs `tsc`; it is
+the only thing that catches that. The generated `worker-configuration.d.ts`
+is 650 KB and gitignored.
 
 The token is injected by this environment's proxy, so the variable only needs
 a placeholder — never a real value. Account id `0bc8a25e796ce9a0b3f639d154d4989b`.
@@ -54,7 +60,8 @@ a placeholder — never a real value. Account id `0bc8a25e796ce9a0b3f639d154d498
 | Endpoint | Does |
 | --- | --- |
 | `GET /v1/prices` | The current snapshot, with CORS. What the app reads. |
-| `POST /v1/track` | Follow a symbol the catalogue does not list. |
+| `POST /v1/track` | Follow one symbol, checked against the provider first. |
+| `POST /v1/follow` | The app reports everything it holds, once a session. |
 | `POST /v1/register` | Stores a device's push subscription and its thresholds. |
 | `POST /v1/unregister` | Drops one. |
 | `POST /v1/test-push` | One notification now, so a user can prove it works. |
@@ -62,7 +69,7 @@ a placeholder — never a real value. Account id `0bc8a25e796ce9a0b3f639d154d498
 | `POST /v1/admin/run` | Runs a full cycle now and reports every decision. |
 | `GET /v1/earnings` | The earnings calendar. 404 until a key is set. |
 | `GET /v1/admin/log` | The last 20 sends, with timestamps and trigger. |
-| `GET /health` | Snapshot age, device count, whether push is configured. |
+| `GET /health` | Snapshot age, followed count, whether push is configured. Add `?devices=1` for the device count — it costs a list. |
 
 Storage is the `STORE` KV namespace (`8d0d47fc95054308be64b56c60fa8698`):
 `prices`, `sub:<hash>`, `state:<hash>`, `portfolio:<code>`.
@@ -84,52 +91,107 @@ Add `?dry=1` to see the decisions without sending or touching state. Markets
 are shut most of the time, so without this the only way to check alert logic
 is to wait for a price to move.
 
-### What is tracked, and how it fits in the budget
+### The free-plan quotas, measured
 
-`scripts/universe.json` is a **catalogue of 725 instruments** — US stocks and
-ETFs, plus indices, commodities, currencies and crypto, each one checked
-against the provider before it went in. A few perfectly valid tickers return
-no price at all and were dropped; the file names them.
+Two Cloudflare free-plan limits bind this Worker, and both were **read from
+Cloudflare's own analytics**, not estimated. Query them with the GraphQL API
+(`kvOperationsAdaptiveGroups`, `workersInvocationsAdaptive`) through the
+proxy-injected token; do that before and after any change to the cycle.
 
-The catalogue is far bigger than a single run can fetch: **a Workers
-invocation on the free plan may make 50 subrequests, and the provider takes
-20 symbols per request.** So `refreshPrices` does not fetch all of it:
+| Per day | Limit | Before (Dec 2) | Designed for now |
+| --- | --- | --- | --- |
+| KV `list` | 1,000 | **903** | ~300 |
+| KV `write` | 1,000 | 595 | ~310 |
+| Subrequests per invocation | 50 | ~19 | ≤ 20 + pushes |
 
-- Everything **anyone actually follows** — a push threshold, a synced
-  portfolio, a symbol asked for through `/v1/track` — is fetched **every
-  run**. Alerts are therefore never delayed by the size of the catalogue.
-- The rest rotates **one slice of 360 at a time**, chosen by the clock
-  (`Math.floor(Date.now()/120_000) % slices`) so no cursor has to be stored
-  and consecutive cron ticks take consecutive slices. A full pass takes about
-  six minutes.
-- Each run **merges into** the stored snapshot rather than replacing it, so a
-  symbol keeps its last price between its slices.
+903 of 1,000 lists was one busy day from a cycle that throws on `list()`
+and freezes every price and alert. Where it came from, and what replaced it:
 
-Do not "simplify" this back into fetching the whole list: at 725 symbols that
-is 37 subrequests, and a cycle that also has to send notifications would run
-out of budget and fail outright.
+- **Three lists per run** (registrations twice, synced portfolios once).
+  Now one: `runCycle` lists registrations and hands their symbols to
+  `refreshPrices`, which lists nothing.
+- **Two writes per run** (the snapshot, and every device's breach state
+  whether or not it changed). Now the state is written **only when it
+  changed** — on almost every run it has not.
+- **Requests refreshing on every poll.** An app left open at night or on a
+  weekend triggered a full cycle every ~90 seconds. Now `/v1/prices` refreshes
+  behind the answer past 3 minutes in session and 15 minutes outside it, waits
+  for a fetch only past 6 minutes in session (the cron is plainly down), and
+  one isolate starts a request-triggered cycle at most every 90 seconds.
+- **The app polled every 60 seconds** against a server that changes every
+  120. It polls every 120 now, and still refreshes the moment it is opened.
+- `/health` listed devices on every call; that is opt-in now.
 
-### Following something that is not in the catalogue
+Session means the cron's own window: weekdays, 13:00–22:59 UTC (`inSession`).
 
-`POST /v1/track {symbol}` is the answer to "it does not recognise my stock",
-and it means **nobody has to edit a file in the repository and wait for a
-deploy**. The Worker checks the symbol against the provider before accepting
-it, so a typo comes back `404 unknown` rather than being followed forever,
-and a bad shape comes back `400 shape`.
+### What is tracked
 
-Two things call it, both by themselves:
+`scripts/universe.json` is a **catalogue of 767 instruments** — US stocks and
+ETFs, indices, commodities, currencies, crypto, and 44 Tel Aviv listings —
+each checked against the provider before it went in. A few perfectly valid
+tickers return no price at all and were dropped; the file names them.
 
-- `useTracking` asks about any holding missing from the feed, once per
-  session. That is what makes a restored backup or a synced portfolio full of
-  unusual symbols start working on its own — and it refreshes the Worker's
-  record of interest, so a symbol still held never ages out.
-- `HoldingForm` offers a "חפש ועקוב" button when a typed symbol is unknown.
+The catalogue is bigger than one run can fetch (20 symbols per provider
+request, a subrequest budget per invocation), so `refreshPrices` fetches at
+most **20 batches** a run:
 
-Accepted symbols live under the `extra` key, capped at 120 and dropped after
-21 days without a mention. They are fetched every run, like anything else
-followed. A symbol already in the catalogue is answered from the snapshot, or
-fetched on the spot if its slice has not come round yet — nobody should wait
-on a rotation they cannot see.
+- **Followed symbols every run**, up to 10 batches: push thresholds, the
+  exchange rates `ILS=X`, `EURUSD=X`, `GBPUSD=X`, and everything any app has
+  reported holding (the `followed` map).
+- **The rest rotates** in the remaining batches, one slice per run, chosen by
+  the clock (`Math.floor(Date.now()/120_000) % slices`) so no cursor is
+  stored. A full pass takes about six minutes.
+- Each run **merges into** the stored snapshot, so a symbol keeps its last
+  price between its slices.
+- Batches go out **five at a time**, not all at once — a burst of eighteen is
+  what a provider answers with 429. The cycle report's `fetch` field gives
+  `wanted`, `got`, `failedBatches` and their HTTP statuses, so a refusal shows
+  up as a number.
+
+### Following what people hold
+
+The `followed` map (KV key `followed`; it was once called `extra` and is
+migrated on first write) holds every symbol someone holds or asked for, with
+when it was last mentioned. Three things feed it:
+
+- `useTracking` reports **all held symbols in one `POST /v1/follow`** once a
+  session. That makes "fetched every run" true for everyone, not only people
+  who turned on push or sync; and anything missing from the snapshot — a
+  fund outside the catalogue, a restored backup full of odd symbols — comes
+  back priced in the same answer.
+- `HoldingForm`'s "חפש ועקוב" button calls `POST /v1/track` for one symbol.
+- Push thresholds are fetched every run regardless, from the registrations.
+
+A symbol the provider does not know comes back `unknown` and is **not**
+followed. A mention younger than 12 hours costs no write, so an app opened
+forty times a day writes at most once. Unmentioned for 21 days, a symbol
+drops out; the map is capped at 200.
+
+### Tel Aviv, and currencies
+
+The provider quotes Tel Aviv in **agorot** (`ILA`) — a Teva share comes back
+as 13,290, not ₪132.90. `prices.ts` brings every minor unit to its main one
+at the source (`ILA`→`ILS`, `GBp`→`GBP`, `ZAc`→`ZAR`), so nothing downstream
+has to know. This was checked against the New York listing times the
+exchange rate: TEVA.TA ₪132.90 against TEVA $39.75 × 3.29.
+
+In the app, **every holding is priced in its own currency** — `currencyOf`
+reads it from the quote, dollars when there is none. `formatMoney(amount,
+currency)` shows `₪7,424.00` for a Tel Aviv row and its form labels say
+`(₪)`. Buy price and alert bounds are entered in that currency, and the
+Worker compares them against a price in the same currency, so nothing is
+converted on the way to an alert.
+
+**The portfolio totals are in dollars.** `usdPerUnit` converts each holding
+at today's rate from the always-fetched exchange rates. A holding whose
+currency has no rate is **left out and counted**, and the summary says so —
+adding shekels to dollars as if they were the same is worse than a total
+that admits it is missing something.
+
+`lib/names.ts` holds Hebrew names: Tel Aviv listings are **shown** by them
+("לאומי", not "BK LEUMI LE ISRAEL"), and a handful of US names are there
+for **search only** ("אפל" finds AAPL, which still reads "Apple Inc."). A
+Tel Aviv ticker also matches without its suffix: "LUMI" finds LUMI.TA.
 
 ### Why prices moved here
 
@@ -145,10 +207,11 @@ three unattended refreshes were observed by polling `/health`, which never
 triggers a refresh itself.
 
 **KV reads lag its writes by up to a minute.** The scheduler alone therefore
-does not bound what a user sees, which is why a request for prices refreshes
-behind the answer past 1.5 minutes and waits for a fetch past 4. A fetch takes
-about half a second, so the ceiling is cheap. Do not remove the blocking
-branch and rely on the schedule.
+does not bound what a user sees, which is why a request for prices in session
+refreshes behind the answer past 3 minutes and waits for a fetch past 6. Do
+not remove the blocking branch and rely on the schedule — and do not tighten
+these thresholds without reading the quota table above: each request-
+triggered refresh is a list and a write.
 
 ### How long an alert actually takes — measured
 
@@ -231,7 +294,7 @@ tested rather than assumed:
 | Push subscription and its thresholds | that device alone | `sub:<hash of endpoint>` |
 | Which side of its band each threshold sits on | that device alone | `state:<hash of endpoint>` |
 | A synced portfolio | whoever holds the code | `portfolio:<code>` |
-| Prices, the catalogue, the earnings calendar | everyone | `prices`, `extra`, `earnings` |
+| Prices, the catalogue, the earnings calendar, which symbols are followed | everyone | `prices`, `followed`, `earnings` |
 
 Proved against a Worker with two registered devices:
 
@@ -248,9 +311,10 @@ Proved against a Worker with two registered devices:
 
 What **is** shared, and should stay understood:
 
-- **The price snapshot is public.** A symbol somebody asked for through
-  `/v1/track` appears in it, so an unusual symbol reveals that *somebody*
-  follows it — never who. No request carries an identity.
+- **The price snapshot is public.** A symbol reported through `/v1/follow`
+  or `/v1/track` appears in it, so an unusual symbol reveals that *somebody*
+  follows it — never who. The `followed` map holds symbols and dates only;
+  no request carries an identity.
 - **A sync code is the whole credential.** Whoever has it can read and write
   that portfolio. The interface treats it as a secret for that reason.
 - A push endpoint is never returned by any route, but anyone who had one
@@ -331,6 +395,39 @@ integration"). Pushing a `gh-pages` branch enabled Pages by itself and needs
 no setup, so the repo deploys itself from a clean clone. Do not switch this
 back without checking the Pages source first.
 
+### An installed app updates itself
+
+Browsers look for a new service worker when a page is **navigated to**. A
+home-screen app on a phone is mostly **resumed**, not navigated to —
+sometimes for days — so it never looked, and the only way to get a fix was
+to delete the app and add it again.
+
+`lib/update.ts` registers the worker itself (`injectRegister: false` in
+`vite.config.ts`) and calls `registration.update()` on start, **every time
+the app comes back to the foreground**, and every 30 minutes. `sw.ts`
+already calls `skipWaiting` and `clientsClaim`, so a new worker takes over at
+once; on `controllerchange` the page reloads into the new code — immediately,
+unless an input has focus, in which case it waits until the field is left or
+the app is backgrounded. localStorage survives the reload, so nothing is lost.
+
+Proved with a real service worker in Playwright: version A open with a
+holding, version B built underneath, a visibility change — the page reloaded
+into B by itself, kept the holding, waited while a half-typed symbol had
+focus, and did not reload when nothing had changed.
+
+That test found a real bug first: the code read "was there a controller?"
+once at startup. On a first visit there is none, so every later update in
+that session was ignored. It is tracked as it changes now.
+
+Two things to know when testing this:
+
+- **`vite preview` cannot test updates.** It indexes `dist/` once at startup
+  and never sees a rebuild. Serve `dist/` with `python3 -m http.server`
+  through a `menayot` symlink instead.
+- An app still on a version from **before** this existed picks it up the
+  next time it is fully reopened (or after a notification, which also makes
+  the browser check). From then on it is automatic.
+
 `vite.config.ts` sets `base: '/menayot/'` because this is a GitHub Pages
 *project* page. **Never hardcode a leading `/` in an asset path** — use
 `import.meta.env.BASE_URL`, or the asset 404s in production while working fine
@@ -355,7 +452,10 @@ src/
     quotes.ts           Fetching the price feed, resolving a holding's price
     earnings.ts         Reading the Worker's calendar; date and figure text
     search.ts           Finding a symbol by ticker or company name    (pure)
-    track.ts            Asking the Worker to follow a new symbol
+    currency.ts         A holding's currency and its dollar rate      (pure)
+    names.ts            Hebrew names: shown for Tel Aviv, searched for all
+    update.ts           Registers the service worker and keeps it current
+    track.ts            Reporting held symbols, and following a new one
     storage.ts          localStorage, validation, v1→v2 migration
     notify.ts           Notification permission and display
     backup.ts           Export and restore the portfolio as a JSON file
@@ -366,7 +466,7 @@ src/
     useQuotes.ts        Keeps the price feed current (timer + on refocus)
     useEarnings.ts      Loads the earnings calendar (on mount + on refocus)
     useAlerts.ts        Runs detection and raises notifications
-    useTracking.ts      Asks the Worker about holdings the feed is missing
+    useTracking.ts      Reports held symbols to the Worker once a session
   components/           One component per file, presentational
   App.tsx               Composition and the edit sheet's open state
   main.tsx              Mounts App inside ErrorBoundary

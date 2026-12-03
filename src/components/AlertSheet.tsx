@@ -7,6 +7,7 @@ type Props = {
   holding: Holding
   /** The price the bounds are judged against, and what percentages use. */
   price: number
+  currency: string
   onSave: (alertLow: number | null, alertHigh: number | null) => void
   onClose: () => void
 }
@@ -18,7 +19,7 @@ type Props = {
  * through the detail view and the full edit form, past quantity and purchase
  * price that were not changing. Here it is one tap from the row.
  */
-export function AlertSheet({ holding, price, onSave, onClose }: Props) {
+export function AlertSheet({ holding, price, currency, onSave, onClose }: Props) {
   const [low, setLow] = useState(holding.alertLow === null ? '' : String(holding.alertLow))
   const [high, setHigh] = useState(holding.alertHigh === null ? '' : String(holding.alertHigh))
   const [error, setError] = useState<string | null>(null)
@@ -67,7 +68,7 @@ export function AlertSheet({ holding, price, onSave, onClose }: Props) {
             </p>
           </div>
           <p dir="ltr" className="shrink-0 text-xl font-bold text-head tabular-nums">
-            {formatMoney(price)}
+            {formatMoney(price, currency)}
           </p>
         </div>
 
@@ -85,7 +86,7 @@ export function AlertSheet({ holding, price, onSave, onClose }: Props) {
                 className={inputClass}
               />
             </label>
-            <PercentButtons sign="-" price={price} onPick={setLow} />
+            <PercentButtons sign="-" price={price} currency={currency} onPick={setLow} />
           </div>
 
           <div>
@@ -100,7 +101,7 @@ export function AlertSheet({ holding, price, onSave, onClose }: Props) {
                 className={inputClass}
               />
             </label>
-            <PercentButtons sign="+" price={price} onPick={setHigh} />
+            <PercentButtons sign="+" price={price} currency={currency} onPick={setHigh} />
           </div>
         </div>
 

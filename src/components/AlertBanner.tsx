@@ -31,11 +31,11 @@ export function AlertBanner({ breaches, onDismiss }: Props) {
                 {breach.side === 'high' ? 'עברה את הגבול העליון' : 'ירדה מתחת לגבול התחתון'}
               </span>{' '}
               <span dir="ltr" className="font-semibold text-amber-800 tabular-nums">
-                {formatMoney(breach.threshold)}
+                {formatMoney(breach.threshold, breach.currency)}
               </span>
               <span className="text-amber-900/70"> · כעת </span>
               <span dir="ltr" className="font-semibold text-amber-800 tabular-nums">
-                {formatMoney(breach.price)}
+                {formatMoney(breach.price, breach.currency)}
               </span>
             </li>
           ))}

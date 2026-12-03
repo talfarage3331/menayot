@@ -1,9 +1,12 @@
+import { formatMoney } from '../lib/money'
+
 const STEPS = [5, 10, 15]
 
 type Props = {
   sign: '-' | '+'
   /** What the percentages are measured against. */
   price: number | null
+  currency?: string
   onPick: (value: string) => void
 }
 
@@ -15,7 +18,7 @@ type Props = {
  * Nothing renders without a price to measure against — a percentage of an
  * unknown number is not a shortcut, it is a guess.
  */
-export function PercentButtons({ sign, price, onPick }: Props) {
+export function PercentButtons({ sign, price, currency = 'USD', onPick }: Props) {
   if (price === null) return null
 
   return (
@@ -29,7 +32,7 @@ export function PercentButtons({ sign, price, onPick }: Props) {
             key={step}
             type="button"
             onClick={() => onPick(String(target))}
-            aria-label={`${sign === '-' ? 'פחות' : 'יותר'} ${step} אחוז, ${target} דולר`}
+            aria-label={`${sign === '-' ? 'פחות' : 'יותר'} ${step} אחוז, ${formatMoney(target, currency)}`}
             className="min-h-9 flex-1 rounded-lg bg-card text-xs font-semibold text-sub ring-1 ring-line hover:bg-paper"
           >
             <span dir="ltr" className="tabular-nums">{`${sign}${step}%`}</span>

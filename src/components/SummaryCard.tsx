@@ -48,6 +48,19 @@ export function SummaryCard({ stats }: Props) {
         </Stat>
       </dl>
 
+      {/*
+        Totals are in dollars; a shekel holding is converted at today's rate.
+        One with no rate to convert at is left out rather than added as if
+        it were dollars, and this says so.
+      */}
+      {stats.excluded > 0 && (
+        <p className="mt-3 text-xs text-muted">
+          {stats.excluded === 1
+            ? 'אחזקה אחת לא נכללת — אין שער המרה למטבע שלה.'
+            : `${stats.excluded} אחזקות לא נכללות — אין שער המרה למטבע שלהן.`}
+        </p>
+      )}
+
       {stats.best && stats.worst && (
         <dl className="mt-4 grid grid-cols-2 gap-3 border-t border-line pt-4 text-sm">
           <Standing label="המניה המובילה" standout={stats.best} />

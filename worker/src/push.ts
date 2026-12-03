@@ -123,12 +123,16 @@ export async function encryptPayload(
   const salt = crypto.getRandomValues(new Uint8Array(16))
 
   // An ephemeral key pair per message, as the spec requires.
-  const ephemeral = await crypto.subtle.generateKey(
+  // The Workers type definitions widen both of these results; at runtime an
+  // ECDH generateKey is always a pair and a raw export always a buffer.
+  const ephemeral = (await crypto.subtle.generateKey(
     { name: 'ECDH', namedCurve: 'P-256' },
     true,
     ['deriveBits'],
+  )) as CryptoKeyPair
+  const asPublic = new Uint8Array(
+    (await crypto.subtle.exportKey('raw', ephemeral.publicKey)) as ArrayBuffer,
   )
-  const asPublic = new Uint8Array(await crypto.subtle.exportKey('raw', ephemeral.publicKey))
 
   const uaKey = await crypto.subtle.importKey(
     'raw',
@@ -138,7 +142,14 @@ export async function encryptPayload(
     [],
   )
   const sharedSecret = new Uint8Array(
-    await crypto.subtle.deriveBits({ name: 'ECDH', public: uaKey }, ephemeral.privateKey, 256),
+    await crypto.subtle.deriveBits(
+      // Web Crypto names this member `public`; the Workers type definitions
+      // spell it `$public` because `public` is a reserved word for them. The
+      // runtime takes the standard name, which is what was proved working.
+      { name: 'ECDH', public: uaKey } as unknown as SubtleCryptoDeriveKeyAlgorithm,
+      ephemeral.privateKey,
+      256,
+    ),
   )
 
   // First HKDF: mix the shared secret with the subscription's auth secret.

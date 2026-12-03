@@ -7,6 +7,8 @@ export type Breach = {
   side: AlertSide
   price: number
   threshold: number
+  /** The instrument's own currency, so the message says ₪ for Tel Aviv. */
+  currency: string
 }
 
 /**
@@ -56,6 +58,7 @@ export function detectBreaches(
         side,
         price: quote.price,
         threshold: (side === 'high' ? holding.alertHigh : holding.alertLow) as number,
+        currency: quote.currency ?? 'USD',
       })
     }
   }

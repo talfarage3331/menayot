@@ -1,9 +1,11 @@
 import type { Quote } from '../types'
+import { displayName, hebrewAliases } from './names'
 
 export type SymbolMatch = {
   symbol: string
   name: string
   price: number
+  currency: string
 }
 
 const LIMIT = 6
@@ -29,18 +31,30 @@ export function searchSymbols(
 
   for (const [symbol, quote] of Object.entries(quotes)) {
     const ticker = symbol.toLowerCase()
-    const name = (quote.name ?? '').toLowerCase()
+    // The feed's English name plus any Hebrew one, so "לאומי" and "leumi"
+    // both find LUMI.TA, and a Tel Aviv ticker without its suffix still
+    // ranks as a ticker match.
+    const name = `${quote.name ?? ''} ${hebrewAliases(symbol)}`.toLowerCase()
+    const bare = ticker.endsWith('.ta') ? ticker.slice(0, -3) : ticker
 
     const rank =
-      ticker === needle ? 0
+      ticker === needle || bare === needle ? 0
       : ticker.startsWith(needle) ? 1
-      : name.startsWith(needle) ? 2
+      : name.startsWith(needle) || name.includes(` ${needle}`) ? 2
       : ticker.includes(needle) ? 3
       : name.includes(needle) ? 4
       : -1
 
     if (rank < 0) continue
-    scored.push({ match: { symbol, name: quote.name ?? '', price: quote.price }, rank })
+    scored.push({
+      match: {
+        symbol,
+        name: displayName(symbol, quote.name ?? ''),
+        price: quote.price,
+        currency: quote.currency ?? 'USD',
+      },
+      rank,
+    })
   }
 
   scored.sort((a, b) => a.rank - b.rank || a.match.symbol.localeCompare(b.match.symbol))

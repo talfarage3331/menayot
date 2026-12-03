@@ -22,6 +22,8 @@ import { SyncPanel } from './components/SyncPanel'
 import { Guide } from './components/Guide'
 import { AlertSheet } from './components/AlertSheet'
 import { priceFor } from './lib/quotes'
+import { currencyOf } from './lib/currency'
+import { displayName } from './lib/names'
 
 /**
  * What is open on top of the list: nothing, the detail view for a position,
@@ -63,7 +65,8 @@ export default function App() {
   useEffect(() => {
     const names: Record<string, string> = {}
     for (const [symbol, quote] of Object.entries(feed.quotes)) {
-      if (quote.name) names[symbol] = quote.name
+      // A Tel Aviv listing takes its Hebrew name; the feed only has English.
+      if (quote.name) names[symbol] = displayName(symbol, quote.name)
     }
     if (Object.keys(names).length > 0) adoptNames(names)
   }, [feed.quotes, adoptNames])
@@ -191,6 +194,7 @@ export default function App() {
           key={sheet.holding.id}
           holding={sheet.holding}
           price={priceFor(sheet.holding, feed.quotes)}
+          currency={currencyOf(sheet.holding, feed.quotes)}
           onSave={(alertLow, alertHigh) => {
             portfolio.updateHolding(sheet.holding.id, { ...sheet.holding, alertLow, alertHigh })
             setSheet({ kind: 'closed' })

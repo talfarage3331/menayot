@@ -4,6 +4,7 @@ import { formatMoney } from '../lib/money'
 
 type Props = {
   price: number
+  currency: string
   low: number | null
   high: number | null
   breached: AlertSide | undefined
@@ -22,7 +23,7 @@ type Props = {
  * following the page's RTL flow: a number line running the other way gets
  * read backwards.
  */
-export function AlertBand({ price, low, high, breached, onEdit }: Props) {
+export function AlertBand({ price, currency, low, high, breached, onEdit }: Props) {
   const band = bandGeometry(price, low, high)
 
   if (!band) {
@@ -63,11 +64,11 @@ export function AlertBand({ price, low, high, breached, onEdit }: Props) {
       </div>
 
       <div dir="ltr" className="mt-1.5 flex justify-between text-[11px] tabular-nums text-muted">
-        <span>{low === null ? '–' : formatMoney(low)}</span>
+        <span>{low === null ? '\u2013' : formatMoney(low, currency)}</span>
         <span className={`font-semibold ${breached ? 'text-amber-700' : 'text-sub'}`}>
-          {formatMoney(price)}
+          {formatMoney(price, currency)}
         </span>
-        <span>{high === null ? '–' : formatMoney(high)}</span>
+        <span>{high === null ? '\u2013' : formatMoney(high, currency)}</span>
       </div>
     </button>
   )

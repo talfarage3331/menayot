@@ -43,3 +43,33 @@ export async function requestTracking(symbol: string): Promise<TrackResult> {
     return { ok: false, reason: 'offline' }
   }
 }
+
+const FOLLOW_URL = 'https://menayot.talfarage3331.workers.dev/v1/follow'
+
+/**
+ * Tells the server everything this device holds, in one request.
+ *
+ * That is what makes the server fetch these symbols on every run rather than
+ * waiting for their turn in the rotating catalogue — for everyone, not only
+ * people who turned on push or sync. The answer carries a quote for anything
+ * the snapshot did not have yet, and lists what the provider does not know.
+ * Returns null when the server could not be reached.
+ */
+export async function followSymbols(
+  symbols: string[],
+): Promise<{ quotes: Record<string, Quote>; unknown: string[] } | null> {
+  if (symbols.length === 0) return { quotes: {}, unknown: [] }
+  try {
+    const response = await fetch(FOLLOW_URL, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      signal: AbortSignal.timeout(TIMEOUT_MS),
+      body: JSON.stringify({ symbols }),
+    })
+    if (!response.ok) return null
+    const body = (await response.json()) as { quotes?: Record<string, Quote>; unknown?: string[] }
+    return { quotes: body.quotes ?? {}, unknown: body.unknown ?? [] }
+  } catch {
+    return null
+  }
+}

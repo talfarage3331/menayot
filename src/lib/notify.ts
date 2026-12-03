@@ -35,8 +35,8 @@ export async function notifyBreach(breach: Breach): Promise<void> {
   const direction = breach.side === 'high' ? 'עלתה אל מעל' : 'ירדה אל מתחת'
   const title = `${breach.symbol} ${breach.side === 'high' ? '▲' : '▼'}`
   const body =
-    `${breach.symbol} ${direction} ל־${formatMoney(breach.threshold)}. ` +
-    `המחיר כעת ${formatMoney(breach.price)}.`
+    `${breach.symbol} ${direction} ל־${formatMoney(breach.threshold, breach.currency)}. ` +
+    `המחיר כעת ${formatMoney(breach.price, breach.currency)}.`
 
   const options: NotificationOptions = {
     body,

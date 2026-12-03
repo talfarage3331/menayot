@@ -2,8 +2,14 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Quote } from '../types'
 import { fetchPriceFeed } from '../lib/quotes'
 
-/** How often to re-read the feed while the app is open, in milliseconds. */
-const POLL_MS = 60_000
+/**
+ * How often to re-read the feed while the app is open, in milliseconds.
+ *
+ * The server only refreshes every two minutes, so reading more often than
+ * that fetched the same snapshot twice and spent quota doing it. Coming back
+ * to the app still refreshes at once — see the visibility handler below.
+ */
+const POLL_MS = 120_000
 
 export type QuotesState = {
   quotes: Record<string, Quote>

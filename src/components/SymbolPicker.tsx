@@ -62,7 +62,7 @@ export function SymbolPicker({ value, onChange, onPick, matches, autoFocus }: Pr
                   {match.name}
                 </span>
                 <span dir="ltr" className="shrink-0 text-xs text-sub tabular-nums">
-                  {formatMoney(match.price)}
+                  {formatMoney(match.price, match.currency)}
                 </span>
               </button>
             </li>

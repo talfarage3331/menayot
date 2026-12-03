@@ -1,4 +1,4 @@
-import { fetchQuotes, type PriceSnapshot } from './prices'
+import { fetchQuotes, type FetchStats, type PriceSnapshot, type Quote } from './prices'
 import { sendPush, type PushSubscription } from './push'
 import { fetchEarnings, type EarningsFeed } from './earnings'
 import universe from '../../scripts/universe.json'
@@ -38,21 +38,34 @@ const STATE_PREFIX = 'state:'
 const PORTFOLIO_PREFIX = 'portfolio:'
 const KEY_LOG = 'sendlog'
 const KEY_EARNINGS = 'earnings'
+/** Symbols someone holds or asked for, each with when it was last mentioned. */
+const KEY_FOLLOWED = 'followed'
+/** The previous name of the same map; read once and folded in. */
 const KEY_EXTRA = 'extra'
 
-/**
- * A Workers invocation on the free plan may make 50 subrequests, and the
- * quote provider takes 20 symbols per request. The catalogue is far larger
- * than that, so each run fetches everything anyone actually follows plus one
- * rotating slice of the rest. Alerts are therefore never delayed by the size
- * of the catalogue, and the catalogue is still current within a few minutes.
+/*
+ * Two budgets bind this Worker, and both were measured, not guessed.
+ *
+ * Subrequests: a free-plan invocation may make 50, and the quote provider
+ * takes 20 symbols per request. The catalogue is far larger than that, so a
+ * run fetches everything anyone follows plus one rotating slice of the rest.
+ *
+ * KV operations: the free plan allows 1,000 lists and 1,000 writes a day.
+ * The first version of this file listed three times and wrote twice per run,
+ * and Cloudflare's own analytics showed 903 lists on a trading day — one busy
+ * day from a cycle that throws and freezes every price. A run now lists once,
+ * writes the snapshot once, and writes breach state only when it changed.
  */
-const BATCHES_PER_RUN = 18
-const SLICE_SIZE = BATCHES_PER_RUN * 20
-/** Symbols requested through /v1/track, newest kept when over. */
-const MAX_EXTRA = 120
-/** An extra nobody has asked about in this long is dropped. */
-const EXTRA_TTL_DAYS = 21
+const BATCHES_PER_RUN = 20
+/** At most this many batches go to followed symbols; the rest rotate. */
+const MAX_FOLLOWED_BATCHES = 10
+const MAX_FOLLOWED = MAX_FOLLOWED_BATCHES * 20
+/** A symbol nobody has mentioned in this long stops being fetched every run. */
+const FOLLOWED_TTL_DAYS = 21
+/** A mention younger than this is not worth a KV write to refresh. */
+const FOLLOWED_REFRESH_HOURS = 12
+/** Exchange rates the app needs to add an ILS holding to a USD total. */
+const ALWAYS = ['ILS=X', 'EURUSD=X', 'GBPUSD=X']
 /** What a symbol may look like: AAPL, BRK-B, ^GSPC, BTC-USD, GC=F, TA35.TA */
 const SYMBOL_SHAPE = /^\^?[A-Z0-9][A-Z0-9.=-]{0,14}$/
 
@@ -71,8 +84,10 @@ const SYNC_CODE = /^[A-Z0-9]{8,32}$/
  * waits for a fetch, which takes about half a second. Together they put a
  * hard ceiling on staleness instead of hoping the schedule was on time.
  */
-const REFRESH_BEHIND_MINUTES = 1.5
-const REFRESH_BEFORE_ANSWERING_MINUTES = 4
+const IN_SESSION_BEHIND_MINUTES = 3
+const IN_SESSION_BLOCKING_MINUTES = 6
+/** Outside trading hours prices barely move, and every refresh costs quota. */
+const OFF_SESSION_BEHIND_MINUTES = 15
 
 type Alert = { symbol: string; low: number | null; high: number | null }
 type Registration = {
@@ -94,7 +109,7 @@ export default {
     }
   },
 
-  async scheduled(event: ScheduledEvent, env: Env, ctx: ExecutionContext): Promise<void> {
+  async scheduled(event: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
     // Earnings move by days, prices by seconds, so they run on their own
     // schedules rather than dragging a daily fetch into every other minute.
     if (event.cron === EARNINGS_CRON) {
@@ -118,27 +133,39 @@ async function route(
     return Response.json({
       ok: true,
       prices: snapshot ? { count: snapshot.count, updatedAt: snapshot.updatedAt } : null,
-      devices: (await env.STORE.list({ prefix: SUB_PREFIX })).keys.length,
+      // A list costs one of a thousand a day, so the device count is only
+      // worked out when asked for.
+      devices:
+        url.searchParams.get('devices') === '1'
+          ? (await env.STORE.list({ prefix: SUB_PREFIX })).keys.length
+          : undefined,
       pushConfigured: Boolean(env.VAPID_PRIVATE_KEY),
       earningsConfigured: Boolean(env.ALPHAVANTAGE_KEY),
       catalogue: universe.symbols.length,
-      requested: Object.keys(await readExtras(env)).length,
+      followed: Object.keys(await readFollowed(env)).length,
     })
   }
 
   if (path === '/v1/prices' && request.method === 'GET') {
     let snapshot = await readPrices(env)
 
-    // Self-healing: with nothing stored at all, fetch before answering. If
-    // the snapshot is merely stale, serve it and refresh behind the request
-    // so nobody waits. This means a missed cron costs freshness, not
-    // service.
-    if (!snapshot || ageMinutes(snapshot.updatedAt) > REFRESH_BEFORE_ANSWERING_MINUTES) {
-      const fresh = await refreshPrices(env)
-      if (fresh) snapshot = fresh
+    // Self-healing, but priced. In trading hours the cron writes every two
+    // minutes, so a snapshot older than three means it missed a tick and
+    // the request refreshes behind the answer; older than six and the cron
+    // is plainly down, so the request waits for fresh prices. Outside
+    // trading hours nothing moves much and every refresh spends quota, so a
+    // request refreshes at most every fifteen minutes and never waits.
+    const age = snapshot ? ageMinutes(snapshot.updatedAt) : Infinity
+    const session = inSession(new Date())
+
+    if (!snapshot || (session && age > IN_SESSION_BLOCKING_MINUTES)) {
+      if (await claimRequestCycle()) {
+        const outcome = await runCycle(env, false, 'request')
+        if (outcome.snapshot) snapshot = outcome.snapshot
+      }
       if (!snapshot) return Response.json({ error: 'no prices yet' }, { status: 503 })
-    } else if (ageMinutes(snapshot.updatedAt) > REFRESH_BEHIND_MINUTES) {
-      ctx.waitUntil(runCycle(env, false, 'request'))
+    } else if (age > (session ? IN_SESSION_BEHIND_MINUTES : OFF_SESSION_BEHIND_MINUTES)) {
+      if (await claimRequestCycle()) ctx.waitUntil(runCycle(env, false, 'request'))
     }
 
     return Response.json(snapshot, {
@@ -175,31 +202,43 @@ async function route(
       return Response.json({ ok: false, reason: 'shape' }, { status: 400 })
     }
 
-    const snapshot = await readPrices(env)
-    const inCatalogue = universe.symbols.includes(symbol)
-    let quote = snapshot?.quotes[symbol]
-
-    // Missing from the snapshot means either something outside the catalogue
-    // or something inside it whose slice has not come round yet. Both are
-    // answered the same way: ask the provider now rather than making someone
-    // wait for a rotation they cannot see.
-    if (!quote) {
-      const probe = await fetchQuotes([symbol])
-      quote = probe.quotes[symbol]
-      if (!quote) return Response.json({ ok: false, reason: 'unknown' }, { status: 404 })
-
-      if (snapshot) {
-        snapshot.quotes[symbol] = quote
-        snapshot.count = Object.keys(snapshot.quotes).length
-        await env.STORE.put(KEY_PRICES, JSON.stringify(snapshot))
-      }
+    const { quotes, unknown } = await follow(env, [symbol])
+    if (unknown.includes(symbol)) {
+      return Response.json({ ok: false, reason: 'unknown' }, { status: 404 })
     }
+    return Response.json({
+      ok: true,
+      known: universe.symbols.includes(symbol),
+      quote: quotes[symbol] ?? null,
+    })
+  }
 
-    // Only something outside the catalogue needs remembering; the catalogue
-    // is fetched on its own account.
-    if (!inCatalogue) await rememberExtra(env, symbol)
+  /**
+   * The app says what it holds, once a session.
+   *
+   * That is what makes "fetched every run" true for everyone, not only for
+   * people who switched on push or sync: a holding in a browser that never
+   * told the server about itself would otherwise wait for its slice of the
+   * catalogue to come round. Anything missing from the snapshot is fetched on
+   * the spot and answered, so a restored backup full of unusual symbols has
+   * prices on the first screen.
+   */
+  if (path === '/v1/follow' && request.method === 'POST') {
+    const { symbols: raw } = (await request.json().catch(() => ({}))) as { symbols?: unknown }
+    const symbols = Array.isArray(raw)
+      ? [...new Set(raw.filter((x): x is string => typeof x === 'string'))]
+          .map((x) => x.trim().toUpperCase())
+          .filter((x) => SYMBOL_SHAPE.test(x))
+          .slice(0, 60)
+      : []
 
-    return Response.json({ ok: true, known: inCatalogue, quote })
+    const { quotes, fetched, unknown } = await follow(env, symbols)
+    // The app already has the snapshot; it only needs what was not in it.
+    return Response.json({
+      ok: true,
+      quotes: Object.fromEntries(fetched.map((symbol) => [symbol, quotes[symbol]])),
+      unknown,
+    })
   }
 
   if (path === '/v1/register' && request.method === 'POST') {
@@ -296,7 +335,8 @@ async function route(
       }
     }
     const dryRun = url.searchParams.get('dry') === '1'
-    return Response.json(await runCycle(env, dryRun))
+    const { snapshot: _, ...report } = await runCycle(env, dryRun)
+    return Response.json(report)
   }
 
   const portfolioMatch = path.match(/^\/v1\/portfolio\/([^/]+)$/)
@@ -336,8 +376,12 @@ async function route(
 /** What one cycle decided, per threshold. Returned by the admin endpoint. */
 export type CycleReport = {
   refreshed: { count: number; updatedAt: string } | null
+  /** How the fetch went: so a provider refusing us shows up as a number. */
+  fetch: RefreshReport | null
   devices: number
   pushConfigured: boolean
+  /** KV writes this cycle made. The free plan allows a thousand a day. */
+  writes: number
   decisions: Array<{
     device: string
     symbol: string
@@ -356,30 +400,47 @@ export type CycleReport = {
  * Alerts fire on the transition into a breach. Which side each device is
  * already on lives in KV, so a crossing notifies once and only clears when
  * the price comes back inside the band.
+ *
+ * This lists the registrations once and hands their symbols to the price
+ * refresh, rather than letting the refresh list them again; and it writes a
+ * device's breach state only when that state actually changed, which on
+ * almost every run it has not.
  */
 async function runCycle(
   env: Env,
   dryRun = false,
   trigger: 'cron' | 'request' | 'admin' = 'admin',
-): Promise<CycleReport> {
-  const snapshot = await refreshPrices(env)
+): Promise<CycleReport & { snapshot: PriceSnapshot | null }> {
   const listed = await env.STORE.list({ prefix: SUB_PREFIX })
-
-  const report: CycleReport = {
-    refreshed: snapshot ? { count: snapshot.count, updatedAt: snapshot.updatedAt } : null,
-    devices: listed.keys.length,
-    pushConfigured: Boolean(env.VAPID_PRIVATE_KEY),
-    decisions: [],
-  }
-
-  if (!snapshot || !env.VAPID_PRIVATE_KEY) return report
-
+  const registrations: Array<{ id: string; key: string; registration: Registration }> = []
   for (const key of listed.keys) {
     const stored = await env.STORE.get(key.name)
     if (!stored) continue
+    registrations.push({
+      id: key.name.slice(SUB_PREFIX.length),
+      key: key.name,
+      registration: JSON.parse(stored) as Registration,
+    })
+  }
 
-    const registration = JSON.parse(stored) as Registration
-    const id = key.name.slice(SUB_PREFIX.length)
+  const alertSymbols = registrations.flatMap(({ registration }) =>
+    (registration.alerts ?? []).map((alert) => alert.symbol),
+  )
+  const refresh = await refreshPrices(env, alertSymbols)
+  const snapshot = refresh.snapshot
+
+  const report: CycleReport = {
+    refreshed: snapshot ? { count: snapshot.count, updatedAt: snapshot.updatedAt } : null,
+    fetch: refresh.report,
+    devices: registrations.length,
+    pushConfigured: Boolean(env.VAPID_PRIVATE_KEY),
+    writes: refresh.wrote ? 1 : 0,
+    decisions: [],
+  }
+
+  if (!snapshot || !env.VAPID_PRIVATE_KEY) return { ...report, snapshot }
+
+  for (const { id, key, registration } of registrations) {
     const previous = JSON.parse((await env.STORE.get(STATE_PREFIX + id)) ?? '{}') as Record<
       string,
       'low' | 'high'
@@ -425,7 +486,7 @@ async function runCycle(
         title: `${alert.symbol} ${side === 'high' ? '▲' : '▼'}`,
         body:
           `${alert.symbol} ${side === 'high' ? 'עלתה אל מעל' : 'ירדה אל מתחת'} ` +
-          `ל־${money(threshold)}. המחיר כעת ${money(quote.price)}.`,
+          `ל־${money(threshold, quote.currency)}. המחיר כעת ${money(quote.price, quote.currency)}.`,
         tag: `${alert.symbol}:${side}`,
         url: APP_URL,
       })
@@ -449,6 +510,7 @@ async function runCycle(
         status: response.status,
         trigger,
       })
+      report.writes += 1
 
       // The browser threw this subscription away; stop writing to it.
       if (response.status === 404 || response.status === 410) {
@@ -462,14 +524,43 @@ async function runCycle(
     if (dryRun) continue
 
     if (gone) {
-      await env.STORE.delete(key.name)
+      await env.STORE.delete(key)
       await env.STORE.delete(STATE_PREFIX + id)
-    } else {
+    } else if (canonical(previous) !== canonical(next)) {
       await env.STORE.put(STATE_PREFIX + id, JSON.stringify(next))
+      report.writes += 1
     }
   }
 
-  return report
+  return { ...report, snapshot }
+}
+
+/** Key order must not make two equal states look different. */
+function canonical(state: Record<string, string>): string {
+  return JSON.stringify(Object.entries(state).sort(([a], [b]) => a.localeCompare(b)))
+}
+
+/**
+ * The cron's own window: weekdays, 13:00 to 22:59 UTC. Covers the US session
+ * in both EST and EDT with a little either side.
+ */
+function inSession(now: Date): boolean {
+  const day = now.getUTCDay()
+  const hour = now.getUTCHours()
+  return day >= 1 && day <= 5 && hour >= 13 && hour <= 22
+}
+
+/**
+ * Keeps one isolate from starting a request-triggered cycle more than once
+ * every ninety seconds, however many people open the app at once. Not a
+ * global lock — two isolates can still both run — but it removes the common
+ * case, which is one phone polling while the cron is late.
+ */
+let lastRequestCycle = 0
+async function claimRequestCycle(): Promise<boolean> {
+  if (Date.now() - lastRequestCycle < 90_000) return false
+  lastRequestCycle = Date.now()
+  return true
 }
 
 /** Must match the earnings entry in wrangler.toml, or it never runs. */
@@ -506,11 +597,12 @@ async function refreshEarnings(env: Env): Promise<EarningsFeed | null> {
 }
 
 /**
- * Symbols someone is actually following — from push alerts and from synced
- * portfolios. The earnings budget is small, so it is spent on these first.
+ * Symbols someone is actually following: push thresholds, plus everything an
+ * app has reported holding. The earnings budget is small, so it is spent on
+ * these first. Runs once a day, so its single list is cheap.
  */
 async function watchedSymbols(env: Env): Promise<string[]> {
-  const symbols = new Set<string>()
+  const symbols = new Set<string>(Object.keys(await readFollowed(env)))
 
   const subs = await env.STORE.list({ prefix: SUB_PREFIX })
   for (const key of subs.keys) {
@@ -521,57 +613,68 @@ async function watchedSymbols(env: Env): Promise<string[]> {
     }
   }
 
-  const portfolios = await env.STORE.list({ prefix: PORTFOLIO_PREFIX })
-  for (const key of portfolios.keys) {
-    const stored = await env.STORE.get(key.name)
-    if (!stored) continue
-    try {
-      const holdings = (JSON.parse(stored) as { holdings?: Array<{ symbol?: string }> }).holdings
-      for (const holding of holdings ?? []) {
-        if (holding.symbol) symbols.add(holding.symbol)
-      }
-    } catch {
-      // A malformed portfolio is not worth failing the calendar over.
-    }
-  }
-
   return [...symbols]
+}
+
+type RefreshReport = FetchStats & {
+  /** Fetched every run: alert symbols, exchange rates, held symbols. */
+  followed: number
+  /** This run's share of the rest of the catalogue. */
+  rotated: number
+  slice: string
 }
 
 /**
  * Fetches a run's worth of quotes and merges them into the stored snapshot.
  *
- * Everything someone follows — a push threshold, a synced portfolio, a symbol
- * asked for through /v1/track — is fetched every single run. The rest of the
- * catalogue rotates one slice at a time, chosen by the clock so no cursor has
- * to be stored, and keeps whatever price it last had in between. That is what
- * lets the catalogue be large without an alert ever waiting behind it.
+ * Followed symbols — a push threshold, anything an app reported holding, a
+ * symbol asked for by hand, and the exchange rates — are fetched every
+ * single run. The rest of the catalogue rotates a slice at a time, chosen by
+ * the clock so no cursor has to be stored, and keeps whatever price it last
+ * had in between. That is what lets the catalogue be large without an alert
+ * ever waiting behind it.
  *
- * Returns null only when the run brought back so little that overwriting
- * would silence alerts.
+ * No list operations here: the cycle that calls this already listed the
+ * registrations and passes their symbols in.
  */
-async function refreshPrices(env: Env): Promise<PriceSnapshot | null> {
+async function refreshPrices(
+  env: Env,
+  alertSymbols: string[] = [],
+): Promise<{ snapshot: PriceSnapshot | null; report: RefreshReport | null; wrote: boolean }> {
   const previous = await readPrices(env)
-  const extras = Object.keys(await readExtras(env))
-  const followed = new Set([...(await watchedSymbols(env)), ...extras])
+  const followedMap = await readFollowed(env)
 
-  const rest = universe.symbols.filter((symbol) => !followed.has(symbol))
-  const slices = Math.max(1, Math.ceil(rest.length / SLICE_SIZE))
+  const byRecency = Object.entries(followedMap)
+    .sort((a, b) => b[1].localeCompare(a[1]))
+    .map(([symbol]) => symbol)
+  const followed = [...new Set([...alertSymbols, ...ALWAYS, ...byRecency])].slice(0, MAX_FOLLOWED)
+  const followedSet = new Set(followed)
+
+  const rest = universe.symbols.filter((symbol) => !followedSet.has(symbol))
+  const rotateBatches = Math.max(1, BATCHES_PER_RUN - Math.ceil(followed.length / 20))
+  const sliceSize = rotateBatches * 20
+  const slices = Math.max(1, Math.ceil(rest.length / sliceSize))
   // Two minutes is the cron interval, so consecutive runs take the next slice.
   const index = Math.floor(Date.now() / 120_000) % slices
-  const slice = rest.slice(index * SLICE_SIZE, (index + 1) * SLICE_SIZE)
+  const slice = rest.slice(index * sliceSize, (index + 1) * sliceSize)
 
   const wanted = [...followed, ...slice]
-  const fresh = await fetchQuotes(wanted)
-
-  // A run that got almost nothing means the provider is refusing, not that
-  // every price vanished.
-  if (fresh.count < wanted.length / 2) {
-    console.error(`only ${fresh.count} of ${wanted.length} resolved; keeping the previous snapshot`)
-    return previous
+  const { quotes: fresh, stats } = await fetchQuotes(wanted)
+  const report: RefreshReport = {
+    ...stats,
+    followed: followed.length,
+    rotated: slice.length,
+    slice: `${index + 1}/${slices}`,
   }
 
-  const quotes = { ...(previous?.quotes ?? {}), ...fresh.quotes }
+  // A run that got almost nothing means the provider is refusing, not that
+  // every price vanished. Keep what we had and spend no write on it.
+  if (stats.got < wanted.length / 2) {
+    console.error(`only ${stats.got} of ${wanted.length} resolved; keeping the previous snapshot`)
+    return { snapshot: previous, report, wrote: false }
+  }
+
+  const quotes = { ...(previous?.quotes ?? {}), ...fresh }
   const snapshot: PriceSnapshot = {
     updatedAt: new Date().toISOString(),
     count: Object.keys(quotes).length,
@@ -579,35 +682,99 @@ async function refreshPrices(env: Env): Promise<PriceSnapshot | null> {
   }
 
   await env.STORE.put(KEY_PRICES, JSON.stringify(snapshot))
-  return snapshot
+  return { snapshot, report, wrote: true }
 }
 
-/** Symbols asked for through /v1/track, each with when it was last asked for. */
-async function readExtras(env: Env): Promise<Record<string, string>> {
-  try {
-    return JSON.parse((await env.STORE.get(KEY_EXTRA)) ?? '{}') as Record<string, string>
-  } catch {
-    return {}
+/** Symbols someone holds or asked for, each with when it was last mentioned. */
+async function readFollowed(env: Env): Promise<Record<string, string>> {
+  const parse = (text: string | null): Record<string, string> => {
+    try {
+      return text ? (JSON.parse(text) as Record<string, string>) : {}
+    } catch {
+      return {}
+    }
   }
+  const followed = await env.STORE.get(KEY_FOLLOWED)
+  // Before the map had this name it was "extra". Read it until the first
+  // write moves it over.
+  return followed === null
+    ? parse(await env.STORE.get(KEY_EXTRA))
+    : parse(followed)
 }
 
 /**
- * Records interest in a symbol, keeping the most recently asked-for ones and
- * dropping any nobody has mentioned for weeks. Interest is refreshed every
- * time the app finds one of its holdings missing from the snapshot, so a
- * symbol in use never ages out.
+ * Records that these symbols are held or wanted. Writes only when something
+ * is new or its last mention is older than twelve hours — an app opening for
+ * the fortieth time today is not worth one of a thousand daily writes.
+ * Anything not mentioned for three weeks is dropped.
  */
-async function rememberExtra(env: Env, symbol: string): Promise<void> {
-  const extras = await readExtras(env)
-  extras[symbol] = new Date().toISOString()
+async function rememberFollowed(env: Env, symbols: string[]): Promise<boolean> {
+  const map = await readFollowed(env)
+  const now = Date.now()
+  let changed = false
 
-  const cutoff = Date.now() - EXTRA_TTL_DAYS * 86_400_000
-  const kept = Object.entries(extras)
-    .filter(([, at]) => new Date(at).getTime() > cutoff)
+  for (const symbol of symbols) {
+    const at = map[symbol]
+    if (!at || now - Date.parse(at) > FOLLOWED_REFRESH_HOURS * 3_600_000) {
+      map[symbol] = new Date(now).toISOString()
+      changed = true
+    }
+  }
+
+  const cutoff = now - FOLLOWED_TTL_DAYS * 86_400_000
+  const kept = Object.entries(map)
+    .filter(([, at]) => Date.parse(at) > cutoff)
     .sort((a, b) => b[1].localeCompare(a[1]))
-    .slice(0, MAX_EXTRA)
+    .slice(0, MAX_FOLLOWED)
+  if (kept.length !== Object.keys(map).length) changed = true
+  if (!changed) return false
 
-  await env.STORE.put(KEY_EXTRA, JSON.stringify(Object.fromEntries(kept)))
+  await env.STORE.put(KEY_FOLLOWED, JSON.stringify(Object.fromEntries(kept)))
+  if ((await env.STORE.get(KEY_EXTRA)) !== null) await env.STORE.delete(KEY_EXTRA)
+  return true
+}
+
+/**
+ * Follows symbols, answering with a quote for each one that exists. Anything
+ * not yet in the snapshot is fetched now and stored, so the app has a price
+ * on the first screen rather than after a rotation it cannot see. Symbols
+ * the provider does not know come back as unknown and are not followed.
+ */
+async function follow(
+  env: Env,
+  symbols: string[],
+): Promise<{ quotes: Record<string, Quote>; fetched: string[]; unknown: string[] }> {
+  if (symbols.length === 0) return { quotes: {}, fetched: [], unknown: [] }
+
+  const snapshot = await readPrices(env)
+  const quotes: Record<string, Quote> = {}
+  const missing: string[] = []
+  for (const symbol of symbols) {
+    const quote = snapshot?.quotes[symbol]
+    if (quote) quotes[symbol] = quote
+    else missing.push(symbol)
+  }
+
+  const fetched: string[] = []
+  if (missing.length > 0) {
+    const { quotes: found } = await fetchQuotes(missing)
+    Object.assign(quotes, found)
+    fetched.push(...Object.keys(found))
+    if (snapshot && fetched.length > 0) {
+      Object.assign(snapshot.quotes, found)
+      snapshot.count = Object.keys(snapshot.quotes).length
+      await env.STORE.put(KEY_PRICES, JSON.stringify(snapshot))
+    }
+  }
+
+  const known = symbols.filter((symbol) => quotes[symbol])
+  await rememberFollowed(env, known)
+
+  return {
+    quotes,
+    fetched,
+    unknown: symbols.filter((symbol) => !quotes[symbol]),
+  }
 }
 
 function ageMinutes(iso: string): number {
@@ -674,10 +841,15 @@ async function subscriptionId(endpoint: string): Promise<string> {
     .join('')
 }
 
-function money(value: number | null): string {
-  return typeof value === 'number'
-    ? new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(value)
-    : '—'
+/** In the instrument's own currency: a Tel Aviv share in shekels, not dollars. */
+function money(value: number | null, currency = 'USD'): string {
+  if (typeof value !== 'number') return '—'
+  try {
+    return new Intl.NumberFormat('en-US', { style: 'currency', currency }).format(value)
+  } catch {
+    // An unrecognised currency code still deserves a readable number.
+    return `${value.toFixed(2)} ${currency}`
+  }
 }
 
 /** The app is served from a different origin, so every answer needs these. */

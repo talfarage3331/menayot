@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react'
 import type { Holding, HoldingDraft, Quote } from '../types'
-import { parseNumber, parseOptionalNumber, formatMoney } from '../lib/money'
+import { parseNumber, parseOptionalNumber, formatMoney, currencySymbol } from '../lib/money'
 import { SymbolPicker } from './SymbolPicker'
 import { searchSymbols } from '../lib/search'
 import { PercentButtons } from './PercentButtons'
 import { requestTracking } from '../lib/track'
+import { displayName } from '../lib/names'
 
 type Props = {
   /** The holding being edited, or null when adding a new one. */
@@ -114,6 +115,12 @@ export function HoldingForm({ holding, quotes, onTracked, onSave, onDelete, onCl
 
   // What the percentages are measured against: the live price when there is
   // one, otherwise whatever price the user typed in by hand.
+  // A Tel Aviv share is bought, priced and alerted in shekels; everything
+  // in this form speaks the instrument's own currency.
+  const currency = quote?.currency ?? 'USD'
+  const shownName = quote ? displayName(typedSymbol, quote.name) : ''
+  const unit = currencySymbol(currency)
+
   const manual = parseOptionalNumber(fields.manualPrice)
   const currentPrice = quote?.price ?? (manual !== null && manual > 0 ? manual : null)
 
@@ -148,7 +155,7 @@ export function HoldingForm({ holding, quotes, onTracked, onSave, onDelete, onCl
 
     onSave({
       symbol,
-      name: fields.name.trim() || quote?.name || '',
+      name: fields.name.trim() || shownName,
       quantity,
       buyPrice,
       manualPrice,
@@ -210,9 +217,9 @@ export function HoldingForm({ holding, quotes, onTracked, onSave, onDelete, onCl
             !searching &&
             (quote ? (
               <p className="-mt-1 text-xs text-up">
-                במעקב אוטומטי · <span dir="auto">{quote.name}</span> · כעת{' '}
+                במעקב אוטומטי · <span dir="auto">{shownName}</span> · כעת{' '}
                 <span dir="ltr" className="tabular-nums">
-                  {formatMoney(quote.price)}
+                  {formatMoney(quote.price, currency)}
                 </span>
               </p>
             ) : (
@@ -236,7 +243,7 @@ export function HoldingForm({ holding, quotes, onTracked, onSave, onDelete, onCl
               dir="auto"
               value={fields.name}
               onChange={set('name')}
-              placeholder={quote?.name || 'Apple Inc.'}
+              placeholder={shownName || 'Apple Inc.'}
               className={inputClass}
             />
           </Field>
@@ -254,7 +261,7 @@ export function HoldingForm({ holding, quotes, onTracked, onSave, onDelete, onCl
                 />
               </Field>
 
-              <Field label="מחיר קנייה ($)">
+              <Field label={`מחיר קנייה (${unit})`}>
                 <input
                   dir="ltr"
                   inputMode="decimal"
@@ -268,7 +275,7 @@ export function HoldingForm({ holding, quotes, onTracked, onSave, onDelete, onCl
           )}
 
           {!quote && !searching && (
-            <Field label="מחיר נוכחי ($)" hint="כי הסימול לא במעקב">
+            <Field label={`מחיר נוכחי (${unit})`} hint="כי הסימול לא במעקב">
               <input
                 dir="ltr"
                 inputMode="decimal"
@@ -290,7 +297,7 @@ export function HoldingForm({ holding, quotes, onTracked, onSave, onDelete, onCl
 
             <div className="grid grid-cols-2 gap-3">
               <div>
-                <Field label="גבול תחתון ($)">
+                <Field label={`גבול תחתון (${unit})`}>
                   <input
                     dir="ltr"
                     inputMode="decimal"
@@ -303,12 +310,13 @@ export function HoldingForm({ holding, quotes, onTracked, onSave, onDelete, onCl
                 <PercentButtons
                   sign="-"
                   price={currentPrice}
+                  currency={currency}
                   onPick={(value) => setFields((current) => ({ ...current, alertLow: value }))}
                 />
               </div>
 
               <div>
-                <Field label="גבול עליון ($)">
+                <Field label={`גבול עליון (${unit})`}>
                   <input
                     dir="ltr"
                     inputMode="decimal"
@@ -321,6 +329,7 @@ export function HoldingForm({ holding, quotes, onTracked, onSave, onDelete, onCl
                 <PercentButtons
                   sign="+"
                   price={currentPrice}
+                  currency={currency}
                   onPick={(value) => setFields((current) => ({ ...current, alertHigh: value }))}
                 />
               </div>

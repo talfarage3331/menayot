@@ -67,7 +67,7 @@ export function HoldingDetail({ holding, quotes, earnings, onEdit, onClose }: Pr
               {holding.symbol}
             </h2>
             <p dir="ltr" className="text-2xl font-bold tabular-nums text-head">
-              {formatMoney(stats.price)}
+              {formatMoney(stats.price, stats.currency)}
             </p>
           </div>
 
@@ -101,12 +101,14 @@ export function HoldingDetail({ holding, quotes, earnings, onEdit, onClose }: Pr
         {quote && (
           <div className="mb-5 flex flex-col gap-4 rounded-2xl bg-card p-4 ring-1 ring-line">
             <RangeBar
+              currency={stats.currency}
               label="טווח 52 שבועות"
               low={quote.yearLow}
               high={quote.yearHigh}
               price={quote.price}
             />
             <RangeBar
+              currency={stats.currency}
               label="טווח היום"
               low={quote.dayLow}
               high={quote.dayHigh}
@@ -130,22 +132,22 @@ export function HoldingDetail({ holding, quotes, earnings, onEdit, onClose }: Pr
               </Stat>
               <Stat label="שווי">
                 <span dir="ltr" className="tabular-nums">
-                  {formatMoney(stats.value)}
+                  {formatMoney(stats.value, stats.currency)}
                 </span>
               </Stat>
               <Stat label="מחיר קנייה">
                 <span dir="ltr" className="tabular-nums">
-                  {formatMoney(holding.buyPrice)}
+                  {formatMoney(holding.buyPrice, stats.currency)}
                 </span>
               </Stat>
               <Stat label="עלות">
                 <span dir="ltr" className="tabular-nums">
-                  {formatMoney(stats.cost)}
+                  {formatMoney(stats.cost, stats.currency)}
                 </span>
               </Stat>
               <Stat label="רווח או הפסד">
                 <span dir="ltr" className={`tabular-nums ${tone(stats.profit)}`}>
-                  {formatSignedMoney(stats.profit)}
+                  {formatSignedMoney(stats.profit, stats.currency)}
                 </span>
               </Stat>
               <Stat label="תשואה">
@@ -222,12 +224,12 @@ export function HoldingDetail({ holding, quotes, earnings, onEdit, onClose }: Pr
             <dl className="grid grid-cols-2 gap-3 text-sm">
               <Stat label="גבול תחתון">
                 <span dir="ltr" className="tabular-nums">
-                  {holding.alertLow === null ? 'לא הוגדר' : formatMoney(holding.alertLow)}
+                  {holding.alertLow === null ? 'לא הוגדר' : formatMoney(holding.alertLow, stats.currency)}
                 </span>
               </Stat>
               <Stat label="גבול עליון">
                 <span dir="ltr" className="tabular-nums">
-                  {holding.alertHigh === null ? 'לא הוגדר' : formatMoney(holding.alertHigh)}
+                  {holding.alertHigh === null ? 'לא הוגדר' : formatMoney(holding.alertHigh, stats.currency)}
                 </span>
               </Stat>
             </dl>
