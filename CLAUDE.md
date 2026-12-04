@@ -196,6 +196,14 @@ currency has no rate is **left out and counted**, and the summary says so —
 adding shekels to dollars as if they were the same is worse than a total
 that admits it is missing something.
 
+**Tel Aviv prices from this provider run about 15–20 minutes behind.**
+Measured on a Friday morning with the cron firing every two minutes: at
+08:48 UTC every Tel Aviv quote carried a last-trade time of 08:31, and they
+advance together in five-minute steps. US quotes are near real time. This is
+the free feed, not the Worker — fetching more often would not help. An
+alert on a Tel Aviv share therefore fires about a quarter of an hour after
+the crossing, plus up to two minutes for the cron.
+
 **Alerts on Tel Aviv shares were proved end to end**: a floor of ₪80 on
 LUMI.TA at ₪74.24 was sent once, decrypted, and read "לאומי ירדה אל מתחת
 ל־₪80.00. המחיר כעת ₪74.24."; the next run stayed silent; a ceiling of ₪130
@@ -230,7 +238,9 @@ was caught by a scheduled morning check that read Cloudflare's per-hour
 invocation counts (`workersInvocationsAdaptive` by `datetimeHour`) and found
 a full cron pattern on Sunday Nov 29 and nothing on Friday Dec 4. `inSession`
 in the code uses JavaScript's `getUTCDay`, where 1 *is* Monday, so it was
-right all along; only the cron string was wrong. **Tel Aviv has traded Monday to Friday since January
+right all along; only the cron string was wrong. After the fix the snapshot advanced unattended
+at 08:40:56, 08:42:56, 08:44:56 and 08:46:56 UTC on that Friday, observed
+through `/health` only — the new schedule took about ten minutes to apply. **Tel Aviv has traded Monday to Friday since January
 2026**, roughly 09:59–17:15 Israel time (Friday to about 14:00), which is
 06:59 or 07:59 UTC depending on Israeli summer time. When the window was
 still 13:00 UTC, the first five hours of every Tel Aviv session had no cron
