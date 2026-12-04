@@ -10,7 +10,12 @@ compatibility_date = "2026-11-01"
 # EST and EDT. Cloudflare honours this, unlike the scheduler this replaces.
 # 480 runs a day at one KV list and one write each, against a free limit of
 # 1,000 of each. Must match inSession() in src/index.ts.
-crons = ["*/2 7-22 * * 1-5", "23 10 * * *"]
+#
+# Day names, never numbers. Cloudflare counts days of the week from 1 =
+# SUNDAY, so "1-5" meant Sunday to Thursday: for its first week this ran on
+# Sundays with every market shut and never on a Friday, and Cloudflare's own
+# invocation counts showed it. MON-FRI cannot be misread.
+crons = ["*/2 7-22 * * MON-FRI", "23 10 * * *"]
 
 [[kv_namespaces]]
 binding = "STORE"

@@ -218,8 +218,19 @@ GitHub granted 3 scheduled runs out of roughly 120 requested over two days.
 That pipeline is deleted; do not resurrect it, and do not run a second sender
 anywhere, or every alert arrives twice.
 
-Cron is `*/2 7-22 * * 1-5` — every two minutes, weekdays, from Tel Aviv's
-open to the US close. **Tel Aviv has traded Monday to Friday since January
+Cron is `*/2 7-22 * * MON-FRI` — every two minutes, weekdays, from Tel
+Aviv's open to the US close.
+
+**Write days of the week as names, never numbers.** Cloudflare counts them
+from **1 = Sunday**, so the original `1-5` meant Sunday to Thursday. For the
+Worker's whole first week the cron ran on Sundays, with every market shut,
+and never on a Friday — a Friday crossing reached a phone only if someone
+happened to open the app. Nobody noticed because the code looked right; it
+was caught by a scheduled morning check that read Cloudflare's per-hour
+invocation counts (`workersInvocationsAdaptive` by `datetimeHour`) and found
+a full cron pattern on Sunday Nov 29 and nothing on Friday Dec 4. `inSession`
+in the code uses JavaScript's `getUTCDay`, where 1 *is* Monday, so it was
+right all along; only the cron string was wrong. **Tel Aviv has traded Monday to Friday since January
 2026**, roughly 09:59–17:15 Israel time (Friday to about 14:00), which is
 06:59 or 07:59 UTC depending on Israeli summer time. When the window was
 still 13:00 UTC, the first five hours of every Tel Aviv session had no cron
