@@ -52,6 +52,9 @@ export function Guide({ open, onToggle }: Props) {
             המחירים מתעדכנים לבד כל שתי דקות בשעות המסחר, וההתראה מגיעה תוך
             דקה-שתיים.
           </p>
+          <p className="text-xs text-muted">
+            גרסה <span dir="ltr">{__BUILD_DATE__}</span>
+          </p>
         </div>
       )}
     </section>

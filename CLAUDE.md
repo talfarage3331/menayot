@@ -470,9 +470,39 @@ Two things to know when testing this:
 - **`vite preview` cannot test updates.** It indexes `dist/` once at startup
   and never sees a rebuild. Serve `dist/` with `python3 -m http.server`
   through a `menayot` symlink instead.
-- An app still on a version from **before** this existed picks it up the
-  next time it is fully reopened (or after a notification, which also makes
-  the browser check). From then on it is automatic.
+- **Pages from before `update.ts` are rescued by the worker.** A page built
+  before it has no `controllerchange` handler, so it kept running old code
+  until the app was closed and opened a *second* time. That was measured,
+  not guessed: the exact November build (`index-OVityyq5.js`, rebuilt from
+  `fd94d49`) installed with a real service worker showed OLD on the first
+  reopen and NEW only on the second — and the owner, told one reopen would
+  do, reported "still not working" with his phone on a week-old version
+  that could not find a single Tel Aviv share. The server data agreed: his
+  registration was last written Nov 30, and no app had called `/v1/follow`
+  since the new version shipped.
+
+  `sw.ts` now asks every open page on activation whether it updates itself
+  (`MessageChannel`, 1.5s). New pages answer `self-updating` from
+  `update.ts` and keep their typing-aware reload; a page that stays silent
+  is running old code and is `navigate()`d to its own URL. Re-measured: the
+  November page switched to the new version **4.3 seconds** into the first
+  reopen, holdings intact, with no further reloads.
+
+  **Never await that navigation inside the `activate` event's `waitUntil`.**
+  The navigation is a fetch the worker must answer, and a worker answers no
+  fetch until activation has finished: a deadlock. The first version did
+  exactly that, and Chromium broke it only by killing the event after five
+  minutes — the page sat on the old version for 311 seconds. It is started
+  with `setTimeout` after activation now.
+
+  `public/registerSW.js` is back as a shim, because old pages' `index.html`
+  still asks for it; it gives them one more `register()` and so one more
+  update check. Browsers without `WindowClient.navigate` fall back to the
+  second reopen.
+
+- **The guide shows the build date** ("גרסה 2026-12-07"), injected as
+  `__BUILD_DATE__` by `vite.config.ts`. When someone says it does not work,
+  ask what that line says before anything else.
 
 `vite.config.ts` sets `base: '/menayot/'` because this is a GitHub Pages
 *project* page. **Never hardcode a leading `/` in an asset path** — use

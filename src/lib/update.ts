@@ -56,6 +56,13 @@ export function startUpdates(): void {
     controlled = true
   })
 
+  // A newly activated worker asks every open page whether it updates itself;
+  // a page that stays silent gets reloaded from the worker's side. This page
+  // does — and waits for someone to finish typing — so it says so.
+  navigator.serviceWorker.onmessage = (event) => {
+    if (event.data === 'updates-itself?') event.ports[0]?.postMessage('self-updating')
+  }
+
   void navigator.serviceWorker
     .register(SW_URL, { scope: import.meta.env.BASE_URL, updateViaCache: 'none' })
     .then((registration) => {

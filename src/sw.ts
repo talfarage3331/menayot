@@ -22,6 +22,63 @@ cleanupOutdatedCaches()
 self.skipWaiting()
 clientsClaim()
 
+/**
+ * Bring open pages onto the new version.
+ *
+ * Pages built since lib/update.ts reload themselves when this worker takes
+ * over, and wait if someone is typing. Pages built before it do not: they
+ * keep running the old code until the app is closed and opened a second
+ * time, which is exactly how an installed app ended up stuck on a version
+ * from weeks earlier while its owner was told one reopen would do.
+ *
+ * So on activation every open page is asked whether it updates itself. One
+ * that answers is left to do so. One that stays silent is running the old
+ * code, and is navigated to its own address, which the new worker now serves
+ * from the new precache. The portfolio lives in localStorage and survives.
+ */
+const ASK_TIMEOUT_MS = 1500
+
+function updatesItself(client: Client): Promise<boolean> {
+  return new Promise((resolve) => {
+    const channel = new MessageChannel()
+    const timer = setTimeout(() => resolve(false), ASK_TIMEOUT_MS)
+    channel.port1.onmessage = (event) => {
+      clearTimeout(timer)
+      resolve(event.data === 'self-updating')
+    }
+    try {
+      client.postMessage('updates-itself?', [channel.port2])
+    } catch {
+      clearTimeout(timer)
+      resolve(false)
+    }
+  })
+}
+
+async function rescueOldPages(): Promise<void> {
+  const pages = await self.clients.matchAll({ type: 'window', includeUncontrolled: true })
+  await Promise.all(
+    pages.map(async (page) => {
+      if (await updatesItself(page)) return
+      try {
+        await (page as WindowClient).navigate(page.url)
+      } catch {
+        // A browser without navigate() falls back to the second reopen.
+      }
+    }),
+  )
+}
+
+// Deliberately NOT inside event.waitUntil. The navigation is a fetch this
+// worker has to answer, and a worker answers no fetch until its activation
+// has finished — so waiting for the navigation inside activation is a
+// deadlock. Chromium broke it only by killing the event after five minutes,
+// leaving the page frozen on the old version the whole time. Started once
+// activation is over, it completes in a second or two.
+self.addEventListener('activate', () => {
+  setTimeout(() => void rescueOldPages(), 0)
+})
+
 /** What the sender puts in the push payload. */
 type PushPayload = {
   title: string

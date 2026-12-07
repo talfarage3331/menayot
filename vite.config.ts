@@ -9,6 +9,11 @@ const BASE = '/menayot/'
 
 export default defineConfig({
   base: BASE,
+  // Shown in the guide, so "is my phone on the new version?" has an answer
+  // anyone can read off the screen instead of a guess.
+  define: {
+    __BUILD_DATE__: JSON.stringify(new Date().toISOString().slice(0, 10)),
+  },
   plugins: [
     react(),
     tailwindcss(),
