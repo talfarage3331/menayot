@@ -4,18 +4,21 @@ compatibility_date = "2026-11-01"
 # No compatibility flags: the push crypto is Web Crypto only.
 
 [triggers]
-# Every two minutes, weekdays, 07:00-22:59 UTC: Tel Aviv from its open
-# (09:59 Israel time is 06:59 UTC in summer, 07:59 in winter; it has traded
-# Monday to Friday since January 2026) through the whole US session in both
-# EST and EDT. Cloudflare honours this, unlike the scheduler this replaces.
-# 480 runs a day at one KV list and one write each, against a free limit of
-# 1,000 of each. Must match inSession() in src/index.ts.
+# One price schedule that wakes every two minutes, all day every day, and
+# the earnings one. Which wake-ups actually do work is decided in code
+# (shouldRun in src/index.ts): every one on weekdays 07:00-22:59 UTC for
+# Europe, Tel Aviv and the US; every fourth minute overnight for Sydney,
+# Tokyo, Seoul, Hong Kong, Shanghai, Mumbai and crypto; every tenth minute
+# on weekend days for crypto.
 #
-# Day names, never numbers. Cloudflare counts days of the week from 1 =
-# SUNDAY, so "1-5" meant Sunday to Thursday: for its first week this ran on
-# Sundays with every market shut and never on a Friday, and Cloudflare's own
-# invocation counts showed it. MON-FRI cannot be misread.
-crons = ["*/2 7-22 * * MON-FRI", "23 10 * * *"]
+# Why one schedule and not three: the free plan allows five cron triggers
+# per ACCOUNT, and another Worker on this account already holds two. A
+# deploy asking for four failed with error 10072. A wake-up that returns
+# early costs no KV at all, so this is as cheap as separate schedules.
+#
+# Never write days of the week as numbers here: Cloudflare counts from
+# 1 = Sunday, and "1-5" once meant Sunday to Thursday for a week unnoticed.
+crons = ["*/2 * * * *", "23 10 * * *"]
 
 [[kv_namespaces]]
 binding = "STORE"

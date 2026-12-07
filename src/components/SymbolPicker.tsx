@@ -74,6 +74,11 @@ export function SymbolPicker({ value, onChange, onPick, matches, loading = false
                         {TYPE_LABEL[match.type]}
                       </span>
                     )}
+                    {match.exchange && (
+                      <span dir="auto" className="truncate text-[11px] text-muted">
+                        {match.exchange}
+                      </span>
+                    )}
                   </span>
                   <span dir="auto" className="mt-0.5 block truncate text-xs text-body">
                     {match.name}

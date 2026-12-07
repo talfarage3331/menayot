@@ -67,8 +67,8 @@ const FOLLOWED_TTL_DAYS = 21
 const FOLLOWED_REFRESH_HOURS = 12
 /** Exchange rates the app needs to add an ILS holding to a USD total. */
 const ALWAYS = ['ILS=X', 'EURUSD=X', 'GBPUSD=X']
-/** What a symbol may look like: AAPL, BRK-B, ^GSPC, BTC-USD, GC=F, TA35.TA */
-const SYMBOL_SHAPE = /^\^?[A-Z0-9][A-Z0-9.=-]{0,14}$/
+/** What a symbol may look like: AAPL, BRK-B, ^GSPC, BTC-USD, GC=F, TA35.TA, 7203.T, M&M.NS */
+const SYMBOL_SHAPE = /^\^?[A-Z0-9][A-Z0-9.=&-]{0,14}$/
 
 /** How many recent sends to keep, so the scheduler's work is observable. */
 const LOG_SIZE = 20
@@ -117,6 +117,7 @@ export default {
       ctx.waitUntil(refreshEarnings(env))
       return
     }
+    if (!shouldRun(new Date(event.scheduledTime))) return
     ctx.waitUntil(runCycle(env, false, 'cron'))
   },
 } satisfies ExportedHandler<Env>
@@ -615,6 +616,29 @@ function inSession(now: Date): boolean {
 }
 
 /**
+ * Which two-minute wake-ups do work. The world trades in three shifts and
+ * each gets the cadence it needs within the KV budget (a run is one list and
+ * one write; the free plan allows a thousand of each a day):
+ *
+ *  - weekdays 07:00-22:59 UTC, every run: Europe, Tel Aviv, the US — 480;
+ *  - every night 23:00-06:59 UTC, every fourth minute: Sydney, Tokyo, Seoul,
+ *    Hong Kong, Shanghai, Mumbai, and crypto — 120;
+ *  - weekend days 07:00-22:59 UTC, every tenth minute: crypto only — 96.
+ *
+ * At most 600 runs on a weekday and 216 on a weekend day. Monday's Asia
+ * opens on Sunday at 23:00 UTC, which the overnight shift covers.
+ */
+export function shouldRun(now: Date): boolean {
+  const day = now.getUTCDay()
+  const hour = now.getUTCHours()
+  const minute = now.getUTCMinutes()
+  const weekday = day >= 1 && day <= 5
+  if (weekday && hour >= 7 && hour <= 22) return true
+  if (hour >= 23 || hour <= 6) return minute % 4 === 0
+  return minute % 10 === 0
+}
+
+/**
  * Before New York opens, only some of the catalogue is moving: Tel Aviv,
  * currencies, futures and crypto. Rotating the US stocks then fetches the
  * same closed prices again and again, and spends provider requests that a
@@ -625,8 +649,15 @@ function usOpen(now: Date): boolean {
   return now.getUTCDay() >= 1 && now.getUTCDay() <= 5 && now.getUTCHours() >= 13
 }
 
+/**
+ * Everything except a plain US ticker (AAPL, BRK-B): Tel Aviv, Tokyo, London
+ * and every other suffixed listing, indices, currencies, futures, crypto.
+ * Those are what can move while New York is shut — overnight that is Asia,
+ * in the morning Europe and Tel Aviv — and there are only about 130 of them
+ * in the catalogue, so rotating all of them costs a handful of batches.
+ */
 function tradesBeforeNewYork(symbol: string): boolean {
-  return symbol.endsWith('.TA') || symbol.includes('=') || symbol.endsWith('-USD')
+  return !/^[A-Z]{1,5}(-[A-Z])?$/.test(symbol)
 }
 
 /**

@@ -17,13 +17,30 @@ export function currencyOf(holding: Holding, quotes: Record<string, Quote>): str
 export function usdPerUnit(currency: string, quotes: Record<string, Quote>): number | null {
   if (currency === 'USD') return 1
 
-  // ILS=X is quoted as shekels per dollar, so it inverts.
-  if (currency === 'ILS') {
-    const rate = quotes['ILS=X']?.price
-    return rate && rate > 0 ? 1 / rate : null
-  }
+  // The provider's "XXX=X" is units of that currency per dollar — ILS=X
+  // 3.29, JPY=X 160 — so one unit is worth its inverse in dollars. Every
+  // currency follows that convention, which is what lets a Tokyo or a
+  // Frankfurt holding join a dollar total.
+  const perDollar = quotes[rateSymbol(currency)]?.price
+  if (perDollar && perDollar > 0) return 1 / perDollar
 
-  // EURUSD=X and GBPUSD=X are quoted as dollars per unit already.
+  // EURUSD=X and GBPUSD=X are quoted the other way round, as dollars per unit.
   const direct = quotes[`${currency}USD=X`]?.price
   return direct && direct > 0 ? direct : null
+}
+
+/** The rate symbol a currency needs for conversion: "JPY" -> "JPY=X". */
+export function rateSymbol(currency: string): string {
+  return `${currency}=X`
+}
+
+/**
+ * The exchange rates a portfolio needs: one for every currency it holds
+ * other than dollars. Asked for alongside the holdings, so a rate is fetched
+ * exactly when someone owns something priced in it.
+ */
+export function ratesFor(holdings: Holding[], quotes: Record<string, Quote>): string[] {
+  const currencies = new Set(holdings.map((holding) => currencyOf(holding, quotes)))
+  currencies.delete('USD')
+  return [...currencies].sort().map(rateSymbol)
 }

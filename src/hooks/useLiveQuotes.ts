@@ -15,7 +15,7 @@ const LIVE_MS = 30_000
  * Returns only those quotes and when they were fetched; the caller lays them
  * over the snapshot, so anything this misses still has a price.
  */
-export function useLiveQuotes(holdings: Holding[]): {
+export function useLiveQuotes(holdings: Holding[], extra: string[] = []): {
   quotes: Record<string, Quote>
   at: string | null
 } {
@@ -25,9 +25,13 @@ export function useLiveQuotes(holdings: Holding[]): {
   })
 
   // A stable key, so a price arriving does not restart the timer.
+  const extraKey = extra.join(',')
   const key = useMemo(
-    () => [...new Set(holdings.map((holding) => holding.symbol).filter(Boolean))].sort().join(','),
-    [holdings],
+    () =>
+      [...new Set([...holdings.map((holding) => holding.symbol), ...extraKey.split(',')].filter(Boolean))]
+        .sort()
+        .join(','),
+    [holdings, extraKey],
   )
 
   useEffect(() => {

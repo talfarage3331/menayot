@@ -93,6 +93,13 @@ function mergeKeepingOrder(local: SymbolMatch[], hits: DirectoryEntry[]): Symbol
   const seen = new Set(local.map((match) => match.symbol))
   const extra: SymbolMatch[] = hits
     .filter((hit) => !seen.has(hit.symbol))
-    .map((hit) => ({ symbol: hit.symbol, name: hit.name, price: null, currency: null, type: hit.type ?? null }))
+    .map((hit) => ({
+      symbol: hit.symbol,
+      name: hit.name,
+      price: null,
+      currency: null,
+      type: hit.type ?? null,
+      exchange: hit.exchange ?? null,
+    }))
   return [...local, ...extra].slice(0, 10)
 }

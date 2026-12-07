@@ -57,6 +57,37 @@ const HEBREW: Array<[RegExp, string]> = [
   [/ביטקוין/g, 'bitcoin'],
   [/נפט/g, 'oil'],
   [/סל/g, ''],
+  // The world's best-known companies, for people who type them in Hebrew.
+  [/טויוטה/g, 'toyota'],
+  [/סמסונג/g, 'samsung'],
+  [/טנסנט/g, 'tencent'],
+  [/עליבאבא|אליבאבא/g, 'alibaba'],
+  [/נסטלה/g, 'nestle'],
+  [/סוני/g, 'sony'],
+  [/הונדה/g, 'honda'],
+  [/נינטנדו/g, 'nintendo'],
+  [/טיוואן סמיקונדקטור|טי\s*אס\s*אם\s*סי/g, 'TSMC'],
+  [/פולקסווגן/g, 'volkswagen'],
+  [/מרצדס/g, 'mercedes'],
+  [/ב\.?מ\.?וו|במוו/g, 'BMW'],
+  [/פורשה/g, 'porsche'],
+  [/פרארי/g, 'ferrari'],
+  [/אדידס/g, 'adidas'],
+  [/לואי ויטון|ל\.?ו\.?מ\.?ה/g, 'LVMH'],
+  [/נובו נורדיסק/g, 'novo nordisk'],
+  [/שופיפיי/g, 'shopify'],
+  [/רולס רויס/g, 'rolls royce'],
+  [/של(?=\s|$)/g, 'shell'],
+  [/סאפ/g, 'SAP'],
+  [/אנבידיה/g, 'nvidia'],
+  [/אפל/g, 'apple'],
+  [/טסלה/g, 'tesla'],
+  [/מיקרוסופט/g, 'microsoft'],
+  [/אמזון/g, 'amazon'],
+  [/גוגל/g, 'google'],
+  [/ניקיי/g, 'nikkei'],
+  [/דאקס/g, 'DAX'],
+  [/פוטסי/g, 'FTSE'],
 ]
 
 /** Israeli fund managers, as they appear first in a translated query. */
@@ -70,6 +101,10 @@ function loosen(text: string): string {
 function toEnglish(query: string): string {
   let text = query
   for (const [pattern, replacement] of HEBREW) text = text.replace(pattern, ` ${replacement} `)
+  // The provider answers any Hebrew with HTTP 400, so whatever was not
+  // translated is dropped. A query that was only unknown Hebrew becomes empty
+  // and asks nothing; the app's own Hebrew names still find it locally.
+  text = text.replace(/[\u0590-\u05ff"'\u05f3\u05f4]+/g, ' ')
   return text.replace(/\s+/g, ' ').trim()
 }
 
@@ -83,6 +118,7 @@ export async function searchInstruments(
   if (cached && Date.now() - cached.at < MEMO_MS) return cached.hits
 
   const words = key.split(' ').filter(Boolean)
+  if (words.length === 0) return []
   const direct = await directory(english, 12, isSymbol)
 
   // The directory matches names loosely and fails on whole phrases: "KSM

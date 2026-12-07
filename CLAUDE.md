@@ -177,6 +177,39 @@ followed. A mention younger than 12 hours costs no write, so an app opened
 forty times a day writes at most once. Unmentioned for 21 days, a symbol
 drops out; the map is capped at 200.
 
+### Anywhere in the world
+
+Any listing the provider prices works end to end — search, tracking, alerts,
+totals: `7203.T` (Toyota, Tokyo, ¥), `SAP.DE` (€), `AZN.L` (£), `0700.HK`,
+`RELIANCE.NS`, `M&M.NS` (`&` is allowed in `SYMBOL_SHAPE` for this), indices
+like `^N225` and `^GDAXI`, and the catalogue now carries 25 world indices and
+23 exchange rates.
+
+**Totals in any currency.** The provider quotes `XXX=X` as units of that
+currency per dollar (`JPY=X` 160, `ILS=X` 3.29), so `usdPerUnit` inverts it
+for every currency alike. The app asks for exactly the rates its holdings
+need (`ratesFor`), sending them with `/v1/follow` and `/v1/live`, so a rate is
+fetched only while someone owns something priced in it. Checked: AAPL $2,000
++ Toyota ¥350,000 at 160 + SAP €950 at 0.92 summed to $5,220.11, nothing left
+out; 53 ¥, € and £ amounts painted correctly in RTL.
+
+Search results show **the exchange** next to the type ("Tokyo", "NYSE",
+"OTC Markets", "Frankfurt"), because Toyota has five listings and the person
+choosing needs to know which is which. The Worker translates well-known
+global names typed in Hebrew (טויוטה, סמסונג, נסטלה, שופיפיי…) and drops any
+Hebrew it does not know before asking the provider, which answers Hebrew with
+HTTP 400. The app's `names.ts` adds Hebrew search names for the major world
+indices (ניקיי, דאקס, פוטסי, האנג סנג…).
+
+Alerts were checked on the live Worker with a test device: a floor crossed
+on 7203.T and a ceiling crossed on BTC-USD were both due to send; bands
+around ^N225 and SAP.DE stayed inside. The message reads in the
+instrument's currency, "¥3,658".
+
+How current a foreign price is depends on the exchange: the free feed delays
+some markets by 15–20 minutes, as with Tel Aviv. The "נכון ל־" note on each
+row says so whenever it applies.
+
 ### Tel Aviv, and currencies
 
 The provider quotes Tel Aviv in **agorot** (`ILA`) — a Teva share comes back
@@ -311,8 +344,29 @@ GitHub granted 3 scheduled runs out of roughly 120 requested over two days.
 That pipeline is deleted; do not resurrect it, and do not run a second sender
 anywhere, or every alert arrives twice.
 
-Cron is `*/2 7-22 * * MON-FRI` — every two minutes, weekdays, from Tel
-Aviv's open to the US close.
+Cron is `*/2 * * * *` — **one schedule that wakes every two minutes around
+the clock**, with `shouldRun` deciding which wake-ups do work:
+
+| When (UTC) | Cadence | Covers | Runs |
+| --- | --- | --- | --- |
+| Weekdays 07:00–22:59 | every 2 min | Europe, Tel Aviv, the US | 480 |
+| Every day 23:00–06:59 | every 4 min | Sydney, Tokyo, Seoul, Hong Kong, Shanghai, Mumbai, crypto | 120 |
+| Weekend days 07:00–22:59 | every 10 min | crypto | 96 |
+
+That is at most **600 runs a weekday, 216 a weekend day**, at one list and one
+write each. Monday's Asia opens Sunday 23:00 UTC, inside the overnight shift.
+Simulated over a week: every hour of every day covered.
+
+**Why one schedule:** the free plan allows **five cron triggers per account**,
+and another Worker on this account (`polio-drift-worker` — not ours; do not
+touch it) holds two. A deploy asking for four of our own failed with error
+10072. A wake-up that returns early costs no KV, so gating in code is as cheap
+as separate schedules. The earnings cron is the other one we hold.
+
+Outside New York hours the rotation covers everything that is **not a plain
+US ticker** (`tradesBeforeNewYork`: no suffix, no `^`, no `=`): Tel Aviv,
+Tokyo, London, indices, currencies, crypto — about 114 catalogue symbols,
+six batches. Anything someone holds is fetched every run regardless.
 
 **Write days of the week as names, never numbers.** Cloudflare counts them
 from **1 = Sunday**, so the original `1-5` meant Sunday to Thursday. For the

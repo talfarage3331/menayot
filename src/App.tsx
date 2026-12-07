@@ -23,7 +23,7 @@ import { SyncPanel } from './components/SyncPanel'
 import { Guide } from './components/Guide'
 import { AlertSheet } from './components/AlertSheet'
 import { priceFor } from './lib/quotes'
-import { currencyOf } from './lib/currency'
+import { currencyOf, ratesFor } from './lib/currency'
 import { mergeByTradeTime } from './lib/quotes'
 import { displayName } from './lib/names'
 
@@ -44,7 +44,10 @@ export default function App() {
   // Near-live prices for this device's own holdings, laid over the
   // two-minute snapshot. Everything on screen and the in-app alerts read the
   // merged set, so what someone is watching is as fresh as it can be.
-  const live = useLiveQuotes(portfolio.holdings)
+  // Every currency held other than dollars needs its rate for the total;
+  // they are fetched live and followed like any holding.
+  const rates = ratesFor(portfolio.holdings, feed.quotes)
+  const live = useLiveQuotes(portfolio.holdings, rates)
   const quotes = useMemo(() => mergeByTradeTime(feed.quotes, live.quotes), [feed.quotes, live.quotes])
   const updatedAt =
     live.at && (!feed.updatedAt || live.at > feed.updatedAt) && Object.keys(live.quotes).length > 0
@@ -54,7 +57,7 @@ export default function App() {
   const alerts = useAlerts(portfolio.holdings, quotes)
   // Anything held but missing from the feed gets asked about, so a symbol
   // outside the catalogue starts carrying a live price by itself.
-  useTracking(portfolio.holdings, feed.quotes, feed.refresh)
+  useTracking(portfolio.holdings, feed.quotes, feed.refresh, rates)
   const [sheet, setSheet] = useState<Sheet>({ kind: 'closed' })
   // Open on a device with nothing in it, which is exactly when the steps are
   // wanted, and folded away once there is a portfolio to look at instead.

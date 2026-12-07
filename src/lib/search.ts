@@ -10,10 +10,17 @@ export type SymbolMatch = {
   price: number | null
   currency: string | null
   type: InstrumentType | null
+  /** Where it trades — "Tokyo", "XETRA" — so Toyota in Tokyo and its New York listing can be told apart. */
+  exchange: string | null
 }
 
 /** Something findable but not priced yet: a fund from the directory, or a hit from the server. */
-export type DirectoryEntry = { symbol: string; name: string; type?: InstrumentType | null }
+export type DirectoryEntry = {
+  symbol: string
+  name: string
+  type?: InstrumentType | null
+  exchange?: string | null
+}
 
 const LIMIT = 8
 
@@ -86,6 +93,7 @@ export function searchSymbols(
       price: quote.price,
       currency: quote.currency ?? 'USD',
       type: typeOf(symbol),
+      exchange: quote.exchange ?? null,
     })
   }
   for (const entry of directory) {
@@ -97,6 +105,7 @@ export function searchSymbols(
       price: null,
       currency: null,
       type: entry.type ?? typeOf(entry.symbol),
+      exchange: entry.exchange ?? (entry.symbol.endsWith('.TA') ? 'Tel Aviv' : null),
     })
   }
 

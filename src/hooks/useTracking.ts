@@ -19,15 +19,19 @@ export function useTracking(
   holdings: Holding[],
   quotes: Record<string, Quote>,
   onTracked: () => void,
+  /** Also reported: the exchange rates the holdings need for a dollar total. */
+  extra: string[] = [],
 ): void {
   const reported = useRef(new Set<string>())
   const pending = useRef(false)
   const ready = Object.keys(quotes).length > 0
+  // Compared by content: the caller builds a new array every render.
+  const extraKey = extra.join(',')
 
   useEffect(() => {
     if (!ready || pending.current) return
 
-    const fresh = [...new Set(holdings.map((holding) => holding.symbol))].filter(
+    const fresh = [...new Set([...holdings.map((holding) => holding.symbol), ...extraKey.split(',')])].filter(
       (symbol) => symbol && !reported.current.has(symbol),
     )
     if (fresh.length === 0) return
@@ -46,5 +50,5 @@ export function useTracking(
     })()
     // Depends on whether quotes have arrived, not on every price change:
     // a refresh every two minutes must not re-run this.
-  }, [holdings, ready, onTracked])
+  }, [holdings, ready, onTracked, extraKey])
 }
