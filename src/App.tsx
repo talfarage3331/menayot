@@ -24,6 +24,7 @@ import { Guide } from './components/Guide'
 import { AlertSheet } from './components/AlertSheet'
 import { priceFor } from './lib/quotes'
 import { currencyOf } from './lib/currency'
+import { mergeByTradeTime } from './lib/quotes'
 import { displayName } from './lib/names'
 
 /**
@@ -44,7 +45,7 @@ export default function App() {
   // two-minute snapshot. Everything on screen and the in-app alerts read the
   // merged set, so what someone is watching is as fresh as it can be.
   const live = useLiveQuotes(portfolio.holdings)
-  const quotes = useMemo(() => ({ ...feed.quotes, ...live.quotes }), [feed.quotes, live.quotes])
+  const quotes = useMemo(() => mergeByTradeTime(feed.quotes, live.quotes), [feed.quotes, live.quotes])
   const updatedAt =
     live.at && (!feed.updatedAt || live.at > feed.updatedAt) && Object.keys(live.quotes).length > 0
       ? live.at

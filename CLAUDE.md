@@ -271,6 +271,27 @@ snapshot — the list, the totals, the in-app alerts and the header's
 quota that binds this Worker is untouched, and a 15-second memo per symbol
 means ten phones on one stock cost the provider one request.
 
+**The provider serves stale copies, and prices must never step back.**
+Measuring `/v1/live` after the US open showed one answer in three with
+prices 30 to **174 seconds** old — the exact earlier prices, served again.
+`cache: 'no-store'` did not help: the cache is the provider's own edge, not
+Cloudflare's. Two fixes, both needed:
+
+- `fetchBatch` adds a **unique query parameter** to every request, so no
+  edge can answer from a cache. Re-measured over three minutes: worst age
+  **15 seconds**, which is the live memo by design.
+- **Quotes are merged by trade time, never by arrival** — `newer()` in the
+  Worker (snapshot merge, live memo, `follow`) and `mergeByTradeTime` in the
+  app (live over snapshot). Requests alternate between isolates with their
+  own 15-second memos, so consecutive answers can still differ by up to 15
+  seconds; the merge is what keeps a price from walking backwards on screen
+  or in the alert cycle.
+
+A price stepping back is not cosmetic. Near a narrow band it reads as cross,
+uncross, cross again — and the owner's NVDA band, 40 cents wide, logged seven
+alerts in 50 minutes on Dec 3, with the price alternating between two
+values the way stale and fresh answers would.
+
 **Every Playwright test must mock `**/v1/live**`** as well as `/v1/prices`.
 Without it the live route pulls real prices over the mocked snapshot, and
 tests fail on whatever the market did that day — which is exactly how a

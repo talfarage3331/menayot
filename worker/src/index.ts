@@ -1,4 +1,4 @@
-import { fetchQuotes, type FetchStats, type PriceSnapshot, type Quote } from './prices'
+import { fetchQuotes, newer, type FetchStats, type PriceSnapshot, type Quote } from './prices'
 import { sendPush, type PushSubscription } from './push'
 import { fetchEarnings, type EarningsFeed } from './earnings'
 import { searchInstruments } from './search'
@@ -756,7 +756,10 @@ async function refreshPrices(
     return { snapshot: previous, report, wrote: false }
   }
 
-  const quotes = { ...(previous?.quotes ?? {}), ...fresh }
+  // Merged by trade time, not by arrival: an answer from a stale cache must
+  // not walk a price backwards.
+  const quotes: Record<string, Quote> = { ...(previous?.quotes ?? {}) }
+  for (const [symbol, quote] of Object.entries(fresh)) quotes[symbol] = newer(quotes[symbol], quote)
   const snapshot: PriceSnapshot = {
     updatedAt: new Date().toISOString(),
     count: Object.keys(quotes).length,
@@ -843,7 +846,9 @@ async function follow(
     Object.assign(quotes, found)
     fetched.push(...Object.keys(found))
     if (snapshot && fetched.length > 0) {
-      Object.assign(snapshot.quotes, found)
+      for (const [symbol, quote] of Object.entries(found)) {
+        snapshot.quotes[symbol] = newer(snapshot.quotes[symbol], quote)
+      }
       snapshot.count = Object.keys(snapshot.quotes).length
       await env.STORE.put(KEY_PRICES, JSON.stringify(snapshot))
     }
@@ -886,8 +891,9 @@ async function liveQuotes(symbols: string[]): Promise<Record<string, Quote>> {
   if (stale.length > 0) {
     const { quotes } = await fetchQuotes(stale)
     for (const [symbol, quote] of Object.entries(quotes)) {
-      liveMemo.set(symbol, { at: now, quote })
-      out[symbol] = quote
+      const best = newer(liveMemo.get(symbol)?.quote, quote)
+      liveMemo.set(symbol, { at: now, quote: best })
+      out[symbol] = best
     }
     // Bounded: an isolate serving many devices must not grow without end.
     if (liveMemo.size > 2_000) liveMemo.clear()

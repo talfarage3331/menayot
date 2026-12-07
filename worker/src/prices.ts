@@ -83,14 +83,25 @@ export async function fetchQuotes(
 const MINOR_UNITS: Record<string, string> = { ILA: 'ILS', GBp: 'GBP', GBX: 'GBP', ZAc: 'ZAR' }
 
 async function fetchBatch(symbols: string[]): Promise<Record<string, Quote>> {
+  // A unique address per request. The provider's own edge servers answer a
+  // repeated URL from their caches, each a different age: measured, one
+  // live request in three came back with prices 30 to 174 seconds old while
+  // the market moved, and `cache: 'no-store'` alone did not stop it, since
+  // the cache is theirs, not Cloudflare's.
   const url =
     'https://query1.finance.yahoo.com/v7/finance/spark' +
-    `?symbols=${symbols.map(encodeURIComponent).join(',')}&range=1d&interval=1d`
+    `?symbols=${symbols.map(encodeURIComponent).join(',')}&range=1d&interval=1d` +
+    `&_=${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`
 
   const response = await fetch(url, {
     headers: {
       'user-agent': 'menayot-worker (+https://github.com/talfarage3331/menayot)',
     },
+    // Never from a cache. The same batch URL is asked for again and again,
+    // and with caching allowed a live request was measured coming back with
+    // prices 84 seconds old — the previous answer to the same URL — while
+    // the market moved. A quote is only worth fetching if it is current.
+    cache: 'no-store',
     signal: AbortSignal.timeout(TIMEOUT_MS),
   })
   if (!response.ok) throw new Error(`HTTP ${response.status}`)
@@ -157,4 +168,18 @@ function chunk<T>(items: T[], size: number): T[][] {
 
 function round(value: number): number {
   return Math.round(value * 10000) / 10000
+}
+
+/**
+ * The newer of two quotes for the same symbol, by the time of the trade
+ * behind each. A late answer from a cache must never replace a later price:
+ * the price would step back in time, and an alert band near the price would
+ * see a crossing, then an uncrossing, then a crossing again.
+ */
+export function newer(current: Quote | undefined, candidate: Quote): Quote {
+  if (!current) return candidate
+  if (typeof current.at === 'number' && typeof candidate.at === 'number' && candidate.at < current.at) {
+    return current
+  }
+  return candidate
 }

@@ -75,3 +75,23 @@ export async function fetchLiveQuotes(
   const body = (await response.json()) as { at?: string; quotes?: Record<string, Quote> }
   return { at: body.at ?? new Date().toISOString(), quotes: body.quotes ?? {} }
 }
+
+/**
+ * Lays one set of quotes over another, keeping whichever comes from the later
+ * trade. The live route and the snapshot can each be the fresher one, and a
+ * quote served late from a cache must never step a price back in time — an
+ * alert band near the price would see it cross, uncross and cross again.
+ */
+export function mergeByTradeTime(
+  base: Record<string, Quote>,
+  over: Record<string, Quote>,
+): Record<string, Quote> {
+  const out = { ...base }
+  for (const [symbol, quote] of Object.entries(over)) {
+    const current = out[symbol]
+    const older =
+      current && typeof current.at === 'number' && typeof quote.at === 'number' && quote.at < current.at
+    if (!older) out[symbol] = quote
+  }
+  return out
+}
