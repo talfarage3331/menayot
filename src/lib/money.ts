@@ -90,3 +90,25 @@ export function parseOptionalNumber(input: string): number | null {
 export function parseNumber(input: string): number {
   return parseOptionalNumber(input) ?? 0
 }
+
+/** A price younger than this is current enough to say nothing about. */
+const FRESH_MINUTES = 5
+
+/**
+ * "נכון ל־16:13" — when a price is older than a few minutes, the time of the
+ * trade it comes from. Tel Aviv quotes from the free feed run about a
+ * quarter of an hour behind, and every price after the close is hours old;
+ * neither should sit on screen looking live. Null while the price is fresh
+ * or its time is unknown. A trade from another day carries its date.
+ */
+export function formatPriceAge(tradeEpochSeconds: number | null | undefined, now = new Date()): string | null {
+  if (typeof tradeEpochSeconds !== 'number' || tradeEpochSeconds <= 0) return null
+  const traded = new Date(tradeEpochSeconds * 1000)
+  if ((now.getTime() - traded.getTime()) / 60_000 < FRESH_MINUTES) return null
+
+  const time = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit' }).format(traded)
+  const sameDay = traded.toDateString() === now.toDateString()
+  if (sameDay) return time
+  const date = new Intl.DateTimeFormat('en-GB', { day: '2-digit', month: '2-digit' }).format(traded)
+  return `${date.replace('/', '.')} ${time}`
+}

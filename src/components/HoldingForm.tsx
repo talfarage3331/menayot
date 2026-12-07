@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import type { Holding, HoldingDraft, Quote } from '../types'
 import { parseNumber, parseOptionalNumber, formatMoney, currencySymbol } from '../lib/money'
 import { SymbolPicker } from './SymbolPicker'
-import { searchSymbols } from '../lib/search'
+import { useSymbolSearch } from '../hooks/useSymbolSearch'
 import { PercentButtons } from './PercentButtons'
 import { requestTracking } from '../lib/track'
 import { displayName } from '../lib/names'
@@ -91,10 +91,10 @@ export function HoldingForm({ holding, quotes, onTracked, onSave, onDelete, onCl
    * for the server rather than a dead end: it checks with the quote provider
    * and starts following anything real. A typo comes back as unknown.
    */
-  const check = async () => {
+  const check = async (symbol: string = typedSymbol) => {
     setChecking(true)
     setTrackNote(null)
-    const result = await requestTracking(typedSymbol)
+    const result = await requestTracking(symbol)
     setChecking(false)
 
     if (!result.ok) {
@@ -108,7 +108,7 @@ export function HoldingForm({ holding, quotes, onTracked, onSave, onDelete, onCl
       return
     }
 
-    if (result.quote) setTracked((current) => ({ ...current, [typedSymbol]: result.quote as Quote }))
+    if (result.quote) setTracked((current) => ({ ...current, [symbol]: result.quote as Quote }))
     setTrackNote(null)
     onTracked()
   }
@@ -124,8 +124,8 @@ export function HoldingForm({ holding, quotes, onTracked, onSave, onDelete, onCl
   const manual = parseOptionalNumber(fields.manualPrice)
   const currentPrice = quote?.price ?? (manual !== null && manual > 0 ? manual : null)
 
-  // Once the box holds a tracked ticker there is nothing left to choose.
-  const matches = quote ? [] : searchSymbols(fields.symbol, quotes)
+  // Once the box holds a priced ticker there is nothing left to choose.
+  const { matches, loading: searchingMore } = useSymbolSearch(fields.symbol, quotes, !quote && !checking)
   // Mid-search, "this symbol is not tracked" is not news, it is noise: the
   // user has not finished choosing yet. Everything that reacts to an unknown
   // symbol waits until the suggestions are gone.
@@ -206,10 +206,14 @@ export function HoldingForm({ holding, quotes, onTracked, onSave, onDelete, onCl
           <SymbolPicker
             value={fields.symbol}
             onChange={(value) => setFields((current) => ({ ...current, symbol: value }))}
-            onPick={(symbol, name) =>
+            onPick={(symbol, name) => {
               setFields((current) => ({ ...current, symbol, name: current.name || name }))
-            }
+              // A fund found by name has no price yet: fetch it now, rather
+              // than leave someone to find the button that would.
+              if (!quotes[symbol] && !tracked[symbol]) void check(symbol)
+            }}
             matches={matches}
+            loading={searchingMore}
             autoFocus={!holding}
           />
 
@@ -229,7 +233,7 @@ export function HoldingForm({ holding, quotes, onTracked, onSave, onDelete, onCl
                 </p>
                 <button
                   type="button"
-                  onClick={check}
+                  onClick={() => void check()}
                   disabled={checking}
                   className="mt-2 h-11 rounded-lg bg-card px-4 text-sm font-semibold text-sub ring-1 ring-line hover:bg-paper disabled:opacity-60"
                 >

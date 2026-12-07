@@ -7,6 +7,7 @@ import {
   formatMoney,
   formatNumber,
   formatSignedMoney,
+  formatPriceAge,
   formatSignedPercent,
 } from '../lib/money'
 import {
@@ -34,6 +35,8 @@ export function HoldingDetail({ holding, quotes, earnings, onEdit, onClose }: Pr
   const quote = quotes[holding.symbol]
   const stats = statsForHolding(holding, quotes)
   const live = isLive(holding, quotes)
+  // When the price shown is not current, from when it is.
+  const age = formatPriceAge(quote?.at)
   const isWatchOnly = holding.quantity === 0
 
   const dayChange =
@@ -85,9 +88,15 @@ export function HoldingDetail({ holding, quotes, earnings, onEdit, onClose }: Pr
             )}
           </div>
 
-          {quote?.exchange && (
-            <p dir="auto" className="mt-1 text-xs text-muted">
-              {quote.exchange}
+          {(quote?.exchange || age) && (
+            <p className="mt-1 text-xs text-muted">
+              {quote?.exchange && <span dir="auto">{quote.exchange}</span>}
+              {quote?.exchange && age && ' · '}
+              {age && (
+                <>
+                  נכון ל־<span dir="ltr">{age}</span>
+                </>
+              )}
             </p>
           )}
 

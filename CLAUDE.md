@@ -62,6 +62,8 @@ a placeholder — never a real value. Account id `0bc8a25e796ce9a0b3f639d154d498
 | `GET /v1/prices` | The current snapshot, with CORS. What the app reads. |
 | `POST /v1/track` | Follow one symbol, checked against the provider first. |
 | `POST /v1/follow` | The app reports everything it holds, once a session. |
+| `GET /v1/search?q=` | Any instrument by name, from the provider's directory. No KV. |
+| `GET /v1/live?symbols=` | Current quotes for one device's holdings. No KV. |
 | `POST /v1/register` | Stores a device's push subscription and its thresholds. |
 | `POST /v1/unregister` | Drops one. |
 | `POST /v1/test-push` | One notification now, so a user can prove it works. |
@@ -217,6 +219,68 @@ stocks keep their ticker.
 ("לאומי", not "BK LEUMI LE ISRAEL"), and a handful of US names are there
 for **search only** ("אפל" finds AAPL, which still reads "Apple Inc."). A
 Tel Aviv ticker also matches without its suffix: "LUMI" finds LUMI.TA.
+
+### Finding anything: search, and the Tel Aviv fund directory
+
+The catalogue is a few hundred symbols; the provider knows tens of
+thousands. Search runs in three layers, cheapest first (`useSymbolSearch`):
+
+1. **What the feed prices** — instant, with prices.
+2. **`src/data/il-funds.json`: all 490 Tel Aviv ETFs** (KSM, Tachlit, Harel,
+   MTF, Psagot/IBI, More), loaded as its own 24 KB chunk the first time
+   anyone searches. Built by sweeping each house's ticker pattern
+   (`KSM-F1.TA` … `KSM-F400.TA` and so on) through
+   `POST /v1/admin/run?resolve=…`, which prices a list without storing it.
+   The provider's name search returns only about seven hits per query, so a
+   house with 177 funds cannot be enumerated by name — the ticker sweep is
+   what makes the list complete. The highest number found per house is far
+   below the end of its range (KSM 248, Harel 303 of 400), so nothing was cut
+   off. **A batch where none of the 20 symbols exist answers 404**, which the
+   fetch stats count as a failed batch; that is absence, not throttling.
+3. **`GET /v1/search`** — the provider's own symbol directory, asked when
+   the first two find fewer than five. Any exchange, fund, index or coin.
+
+Hebrew works in all three: `translateQuery` (app) and the Worker's
+`toEnglish` turn "קסם", "תכלית", "הראל", "מגדל", "פסגות", "מור", "אס אנד פי",
+"נאסדק", "ת״א", "זהב", "בנקים", "אג״ח" into the words names are written in,
+**as whole words only** — "מור" must not eat the start of "מורגן". Unknown
+Hebrew stays Hebrew and matches `names.ts`. The provider rejects Hebrew
+outright (HTTP 400), so untranslated Hebrew must never reach it.
+
+Every word of a query must appear. Ties go to Tel Aviv and US listings, then
+**the shorter name** — "קסם נאסדק" means KSM ETF (4D) NASDAQ 100, not the x3
+leveraged fund whose name says the same and more — and only then to whatever
+already has a price, because that is incidental (a fund someone once
+followed).
+
+Picking an unpriced result fetches its price at once through `/v1/track`;
+nobody has to find a button. Fund names come from the provider's **long**
+name with the manager's legal name cut off at the first ` - ` that has a
+space before it ("Ltd. -KSM" is written both ways; "TA-35" is not cut).
+Every KSM fund's short name is "KSM MUTUAL FUNDS", which is why the long name
+is used everywhere now.
+
+### Live prices for what someone is watching
+
+The snapshot moves every two minutes and KV can lag a minute more. That is
+right for alerts and browsing, not for someone watching their own positions.
+`useLiveQuotes` asks `GET /v1/live` for this device's holdings **every 30
+seconds while the app is visible**, and the app lays those quotes over the
+snapshot — the list, the totals, the in-app alerts and the header's
+"updated" all read the merged set. The route reads and writes no KV, so the
+quota that binds this Worker is untouched, and a 15-second memo per symbol
+means ten phones on one stock cost the provider one request.
+
+**Every Playwright test must mock `**/v1/live**`** as well as `/v1/prices`.
+Without it the live route pulls real prices over the mocked snapshot, and
+tests fail on whatever the market did that day — which is exactly how a
+whole suite went red the day this landed.
+
+What live does not change: **Tel Aviv stays 15–20 minutes behind**, because
+that is the free feed. So a price that is not current says so: rows and the
+detail sheet show "נכון ל־16:13" whenever the trade behind a price is more
+than five minutes old (`formatPriceAge`) — a Tel Aviv quote in session, or
+any price after the close, with its date if it is from another day.
 
 ### Why prices moved here
 

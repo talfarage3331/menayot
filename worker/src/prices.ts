@@ -119,10 +119,7 @@ async function fetchBatch(symbols: string[]): Promise<Record<string, Quote>> {
       price: scaled(price) as number,
       previousClose: scaled(meta?.chartPreviousClose),
       currency: major ?? rawCurrency,
-      name:
-        (typeof meta?.shortName === 'string' && meta.shortName) ||
-        (typeof meta?.longName === 'string' && meta.longName) ||
-        '',
+      name: displayName(meta),
       at: typeof meta?.regularMarketTime === 'number' ? meta.regularMarketTime : null,
       dayHigh: scaled(meta?.regularMarketDayHigh),
       dayLow: scaled(meta?.regularMarketDayLow),
@@ -133,6 +130,23 @@ async function fetchBatch(symbols: string[]): Promise<Record<string, Quote>> {
     }
   }
   return quotes
+}
+
+/**
+ * The long name first: "Bank Leumi le-Israel B.M." rather than "BK LEUMI LE
+ * ISRAEL", and for a fund the fund itself rather than its manager — every
+ * KSM fund's short name is "KSM MUTUAL FUNDS", which tells forty funds apart
+ * not at all. A fund's long name opens with its manager's legal name and a
+ * dash; what follows is the part that names the fund.
+ */
+function displayName(meta: Record<string, unknown> | undefined): string {
+  const long = typeof meta?.longName === 'string' ? meta.longName.trim() : ''
+  const short = typeof meta?.shortName === 'string' ? meta.shortName.trim() : ''
+  const name = long || short
+  // A space before the dash marks the manager's name off — "Ltd. -KSM" is
+  // written both ways — while "TA-35" has none and stays whole.
+  const parts = name.split(/\s+-\s*/)
+  return (parts.length > 1 ? parts.slice(1).join(' - ') : name).trim()
 }
 
 function chunk<T>(items: T[], size: number): T[][] {

@@ -1,5 +1,15 @@
-import type { SymbolMatch } from '../lib/search'
+import type { InstrumentType, SymbolMatch } from '../lib/search'
 import { formatMoney } from '../lib/money'
+
+const TYPE_LABEL: Record<InstrumentType, string> = {
+  stock: 'מניה',
+  etf: 'קרן סל',
+  fund: 'קרן',
+  index: 'מדד',
+  crypto: 'קריפטו',
+  currency: 'מט\u05f4ח',
+  future: 'חוזה',
+}
 
 type Props = {
   value: string
@@ -8,6 +18,8 @@ type Props = {
   onPick: (symbol: string, name: string) => void
   /** Computed by the form, which also needs to know whether a search is open. */
   matches: SymbolMatch[]
+  /** The server is being asked for more. */
+  loading?: boolean
   autoFocus: boolean
 }
 
@@ -22,7 +34,7 @@ type Props = {
  * sheet already scrolls, and a dropdown over a scrolling sheet on a phone is
  * a fight nobody wins.
  */
-export function SymbolPicker({ value, onChange, onPick, matches, autoFocus }: Props) {
+export function SymbolPicker({ value, onChange, onPick, matches, loading = false, autoFocus }: Props) {
   return (
     <div>
       <label className="block">
@@ -50,25 +62,35 @@ export function SymbolPicker({ value, onChange, onPick, matches, autoFocus }: Pr
               <button
                 type="button"
                 onClick={() => onPick(match.symbol, match.name)}
-                className="flex min-h-11 w-full items-center gap-3 rounded-xl bg-card px-3 py-2 text-start ring-1 ring-line hover:bg-paper"
+                className="flex min-h-12 w-full items-center gap-3 rounded-xl bg-card px-3 py-2 text-start ring-1 ring-line hover:bg-paper"
               >
-                <span
-                  dir="ltr"
-                  className="w-16 shrink-0 text-sm font-bold text-head tabular-nums"
-                >
-                  {match.symbol}
+                <span className="min-w-0 flex-1">
+                  <span className="flex items-center gap-2">
+                    <span dir="ltr" className="text-sm font-bold text-head">
+                      {match.symbol}
+                    </span>
+                    {match.type && (
+                      <span className="rounded-md bg-paper px-1.5 py-0.5 text-[11px] leading-none text-body ring-1 ring-line">
+                        {TYPE_LABEL[match.type]}
+                      </span>
+                    )}
+                  </span>
+                  <span dir="auto" className="mt-0.5 block truncate text-xs text-body">
+                    {match.name}
+                  </span>
                 </span>
-                <span dir="auto" className="min-w-0 flex-1 truncate text-xs text-body">
-                  {match.name}
-                </span>
-                <span dir="ltr" className="shrink-0 text-xs text-sub tabular-nums">
-                  {formatMoney(match.price, match.currency)}
-                </span>
+                {match.price !== null && (
+                  <span dir="ltr" className="shrink-0 text-xs text-sub tabular-nums">
+                    {formatMoney(match.price, match.currency ?? 'USD')}
+                  </span>
+                )}
               </button>
             </li>
           ))}
         </ul>
       )}
+
+      {loading && <p className="mt-2 text-xs text-muted">מחפש עוד…</p>}
     </div>
   )
 }

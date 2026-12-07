@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import type { Holding, HoldingDraft } from './types'
 import { usePortfolio } from './hooks/usePortfolio'
 import { useQuotes } from './hooks/useQuotes'
+import { useLiveQuotes } from './hooks/useLiveQuotes'
 import { useEarnings } from './hooks/useEarnings'
 import { useAlerts } from './hooks/useAlerts'
 import { useTracking } from './hooks/useTracking'
@@ -39,8 +40,17 @@ type Sheet =
 export default function App() {
   const portfolio = usePortfolio()
   const feed = useQuotes()
+  // Near-live prices for this device's own holdings, laid over the
+  // two-minute snapshot. Everything on screen and the in-app alerts read the
+  // merged set, so what someone is watching is as fresh as it can be.
+  const live = useLiveQuotes(portfolio.holdings)
+  const quotes = useMemo(() => ({ ...feed.quotes, ...live.quotes }), [feed.quotes, live.quotes])
+  const updatedAt =
+    live.at && (!feed.updatedAt || live.at > feed.updatedAt) && Object.keys(live.quotes).length > 0
+      ? live.at
+      : feed.updatedAt
   const { earnings } = useEarnings()
-  const alerts = useAlerts(portfolio.holdings, feed.quotes)
+  const alerts = useAlerts(portfolio.holdings, quotes)
   // Anything held but missing from the feed gets asked about, so a symbol
   // outside the catalogue starts carrying a live price by itself.
   useTracking(portfolio.holdings, feed.quotes, feed.refresh)
@@ -50,8 +60,8 @@ export default function App() {
   const [guideOpen, setGuideOpen] = useState(() => portfolio.holdings.length === 0)
 
   const stats = useMemo(
-    () => statsForPortfolio(portfolio.holdings, feed.quotes),
-    [portfolio.holdings, feed.quotes],
+    () => statsForPortfolio(portfolio.holdings, quotes),
+    [portfolio.holdings, quotes],
   )
 
   // Watch-only entries own nothing, so they are listed apart from the
@@ -94,7 +104,7 @@ export default function App() {
     <div className="min-h-dvh bg-paper">
       <div className="mx-auto w-full max-w-md px-4 pb-28 pt-[max(0.5rem,env(safe-area-inset-top))]">
         <Header
-          updatedAt={feed.updatedAt}
+          updatedAt={updatedAt}
           isLoading={feed.isLoading}
           error={feed.error}
           onRefresh={feed.refresh}
@@ -122,7 +132,7 @@ export default function App() {
                 title="האחזקות שלי"
                 showCount
                 holdings={owned}
-                quotes={feed.quotes}
+                quotes={quotes}
                 earnings={earnings}
                 onSelect={openDetail}
                 onEditAlerts={openAlerts}
@@ -132,7 +142,7 @@ export default function App() {
                 title="במעקב"
                 showCount
                 holdings={watched}
-                quotes={feed.quotes}
+                quotes={quotes}
                 earnings={earnings}
                 onSelect={openDetail}
                 onEditAlerts={openAlerts}
@@ -182,7 +192,7 @@ export default function App() {
         <HoldingDetail
           key={sheet.holding.id}
           holding={sheet.holding}
-          quotes={feed.quotes}
+          quotes={quotes}
           earnings={earnings[sheet.holding.symbol]}
           onEdit={() => setSheet({ kind: 'edit', holding: sheet.holding })}
           onClose={() => setSheet({ kind: 'closed' })}
@@ -193,8 +203,8 @@ export default function App() {
         <AlertSheet
           key={sheet.holding.id}
           holding={sheet.holding}
-          price={priceFor(sheet.holding, feed.quotes)}
-          currency={currencyOf(sheet.holding, feed.quotes)}
+          price={priceFor(sheet.holding, quotes)}
+          currency={currencyOf(sheet.holding, quotes)}
           onSave={(alertLow, alertHigh) => {
             portfolio.updateHolding(sheet.holding.id, { ...sheet.holding, alertLow, alertHigh })
             setSheet({ kind: 'closed' })
@@ -207,7 +217,7 @@ export default function App() {
         <HoldingForm
           key={sheet.kind === 'edit' ? sheet.holding.id : 'new'}
           holding={sheet.kind === 'edit' ? sheet.holding : null}
-          quotes={feed.quotes}
+          quotes={quotes}
           onTracked={feed.refresh}
           onSave={handleSave}
           onDelete={sheet.kind === 'edit' ? handleDelete : null}

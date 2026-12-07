@@ -2,7 +2,7 @@ import type { EarningsEntry, Holding, Quote } from '../types'
 import { statsForHolding } from '../lib/portfolio'
 import { isLive } from '../lib/quotes'
 import { sideFor } from '../lib/alerts'
-import { formatMoney, formatNumber, formatSignedPercent } from '../lib/money'
+import { formatMoney, formatNumber, formatPriceAge, formatSignedPercent } from '../lib/money'
 import { daysUntil } from '../lib/earnings'
 import { AlertBand } from './AlertBand'
 
@@ -33,6 +33,9 @@ export function HoldingRow({ holding, quotes, earnings, onSelect, onEditAlerts }
     quote && typeof quote.previousClose === 'number' && quote.previousClose > 0
       ? (quote.price - quote.previousClose) / quote.previousClose
       : null
+
+  // When the price on screen is not current, say from when it is.
+  const age = formatPriceAge(quote?.at)
 
   const earningsDays = earnings ? daysUntil(earnings.date) : Number.NaN
   const earningsSoon =
@@ -72,6 +75,11 @@ export function HoldingRow({ holding, quotes, earnings, onSelect, onEditAlerts }
           </p>
 
           {!live && <p className="mt-1 text-xs text-muted">מחיר ידני</p>}
+          {live && age && (
+            <p className="mt-0.5 text-[11px] text-muted">
+              נכון ל־<span dir="ltr">{age}</span>
+            </p>
+          )}
         </div>
 
         <div className="shrink-0 text-left">

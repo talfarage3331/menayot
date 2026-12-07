@@ -56,3 +56,22 @@ function isPriceFeed(value: unknown): value is PriceFeed {
     candidate.quotes !== null
   )
 }
+
+const LIVE_URL = 'https://menayot.talfarage3331.workers.dev/v1/live'
+
+/**
+ * Current quotes for a handful of symbols, fetched by the server straight
+ * from the provider rather than read from the two-minute snapshot. For the
+ * holdings someone is looking at; never for the whole catalogue.
+ */
+export async function fetchLiveQuotes(
+  symbols: string[],
+): Promise<{ at: string; quotes: Record<string, Quote> }> {
+  const response = await fetch(`${LIVE_URL}?symbols=${symbols.map(encodeURIComponent).join(',')}`, {
+    cache: 'no-store',
+    signal: AbortSignal.timeout(TIMEOUT_MS),
+  })
+  if (!response.ok) throw new Error(`live quotes returned ${response.status}`)
+  const body = (await response.json()) as { at?: string; quotes?: Record<string, Quote> }
+  return { at: body.at ?? new Date().toISOString(), quotes: body.quotes ?? {} }
+}

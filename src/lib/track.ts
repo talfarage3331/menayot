@@ -1,4 +1,5 @@
 import type { Quote } from '../types'
+import type { DirectoryEntry } from './search'
 
 /**
  * Asking the server to follow a symbol it does not already carry.
@@ -71,5 +72,25 @@ export async function followSymbols(
     return { quotes: body.quotes ?? {}, unknown: body.unknown ?? [] }
   } catch {
     return null
+  }
+}
+
+const SEARCH_URL = 'https://menayot.talfarage3331.workers.dev/v1/search'
+
+/**
+ * The provider's symbol directory, through the server: any exchange, fund,
+ * index or coin by name. An empty list on any failure — search is a
+ * convenience, and a miss here only means fewer suggestions.
+ */
+export async function searchServer(query: string): Promise<DirectoryEntry[]> {
+  try {
+    const response = await fetch(`${SEARCH_URL}?q=${encodeURIComponent(query)}`, {
+      signal: AbortSignal.timeout(TIMEOUT_MS),
+    })
+    if (!response.ok) return []
+    const body = (await response.json()) as { hits?: DirectoryEntry[] }
+    return Array.isArray(body.hits) ? body.hits : []
+  } catch {
+    return []
   }
 }

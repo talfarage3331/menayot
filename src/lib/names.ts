@@ -92,3 +92,58 @@ export function displayName(symbol: string, feedName: string): string {
 export function hebrewAliases(symbol: string): string {
   return [TEL_AVIV[symbol], SEARCH_ONLY[symbol]].filter(Boolean).join(' ')
 }
+
+/**
+ * Hebrew words people actually type, turned into the words fund and index
+ * names are written in. Matched as whole words only — "מור" (More, the fund
+ * house) must not eat the start of "מורגן".
+ */
+const HEBREW_TERMS: Array<[string, string]> = [
+  ['קסם', 'KSM'],
+  ['תכלית', 'tachlit'],
+  ['הראל', 'harel'],
+  ['מגדל', 'MTF'],
+  ['פסגות', 'IBI'],
+  ['מור', 'more'],
+  ['אס אנד פי', 'S&P'],
+  ['נאסדק', 'NASDAQ'],
+  ['נאסד״ק', 'NASDAQ'],
+  ['נאסד"ק', 'NASDAQ'],
+  ['ת״א', 'TA'],
+  ['ת"א', 'TA'],
+  ['תל אביב', 'TA'],
+  ['בנקים', 'banks'],
+  ['זהב', 'gold'],
+  ['אג״ח', 'bond'],
+  ['אג"ח', 'bond'],
+  ['שקלי', 'shekel'],
+  ['מנוטרל', 'hedged'],
+  ['ביטקוין', 'bitcoin'],
+  ['קרן סל', ''],
+  ['סל', ''],
+]
+
+const HEBREW_LETTER = '֐-׿'
+
+function escapeRegExp(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+}
+
+const TERM_PATTERNS = HEBREW_TERMS.map(
+  ([hebrew, english]) =>
+    [
+      new RegExp(`(?<![${HEBREW_LETTER}])${escapeRegExp(hebrew)}(?![${HEBREW_LETTER}])`, 'g'),
+      english,
+    ] as const,
+)
+
+/**
+ * The query in the words names are written in. Hebrew that is not a known
+ * term is left as it is, so "לאומי" still finds LUMI.TA through its Hebrew
+ * name.
+ */
+export function translateQuery(query: string): string {
+  let text = query
+  for (const [pattern, english] of TERM_PATTERNS) text = text.replace(pattern, ` ${english} `)
+  return text.replace(/\s+/g, ' ').trim()
+}

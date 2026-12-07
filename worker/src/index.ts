@@ -1,6 +1,7 @@
 import { fetchQuotes, type FetchStats, type PriceSnapshot, type Quote } from './prices'
 import { sendPush, type PushSubscription } from './push'
 import { fetchEarnings, type EarningsFeed } from './earnings'
+import { searchInstruments } from './search'
 import universe from '../../scripts/universe.json'
 
 /**
@@ -194,6 +195,53 @@ async function route(
    * a real instrument, and the quote comes straight back so the app can show
    * it without waiting for the next refresh.
    */
+  /**
+   * Prices for one device's holdings, straight from the provider.
+   *
+   * The snapshot is refreshed every two minutes and KV can lag a further
+   * minute, which is fine for alerts and for browsing but not for someone
+   * watching their own positions. This route reads no KV and writes none —
+   * the quota that binds this Worker is untouched — and answers from a
+   * fifteen-second memo, so ten phones watching the same stock cost the
+   * provider one request, not ten.
+   */
+  if (path === '/v1/live' && request.method === 'GET') {
+    const symbols = [
+      ...new Set(
+        (url.searchParams.get('symbols') ?? '')
+          .split(',')
+          .map((symbol) => symbol.trim().toUpperCase())
+          .filter((symbol) => SYMBOL_SHAPE.test(symbol)),
+      ),
+    ].slice(0, 40)
+    const quotes = await liveQuotes(symbols)
+    return Response.json(
+      { at: new Date().toISOString(), quotes },
+      { headers: { 'cache-control': 'no-store' } },
+    )
+  }
+
+  /**
+   * Any instrument by name, beyond the catalogue: Tel Aviv shares and funds,
+   * ETFs anywhere, mutual funds, indices, crypto. Costs one provider request
+   * per new query and no KV at all, so it is safe to call as someone types.
+   */
+  if (path === '/v1/search' && request.method === 'GET') {
+    const query = (url.searchParams.get('q') ?? '').trim()
+    if (query.length < 2 || query.length > 40) return Response.json({ hits: [] })
+    try {
+      const hits = await searchInstruments(query, (symbol) => SYMBOL_SHAPE.test(symbol))
+      // An empty answer is not cached: it may be the provider having a bad
+      // minute, and a cached nothing would hide a real fund for ten minutes.
+      return Response.json(
+        { hits },
+        { headers: { 'cache-control': hits.length ? 'public, max-age=300' : 'no-store' } },
+      )
+    } catch (error) {
+      return Response.json({ hits: [], error: String(error) }, { status: 502 })
+    }
+  }
+
   if (path === '/v1/track' && request.method === 'POST') {
     const { symbol: raw } = (await request.json().catch(() => ({}))) as { symbol?: string }
     const symbol = typeof raw === 'string' ? raw.trim().toUpperCase() : ''
@@ -333,6 +381,19 @@ async function route(
       } catch (error) {
         return Response.json({ configured: true, earnings: null, error: String(error) })
       }
+    }
+    // Catalogue maintenance: which of these symbols the provider prices, and
+    // under what names. Stores nothing. Exists because this repository's
+    // container is rate-limited by the provider and the Worker is not.
+    if (url.searchParams.get('resolve')) {
+      const wanted = url.searchParams
+        .get('resolve')!
+        .split(',')
+        .map((symbol) => symbol.trim().toUpperCase())
+        .filter((symbol) => SYMBOL_SHAPE.test(symbol))
+        .slice(0, 400)
+      const { quotes, stats } = await fetchQuotes(wanted)
+      return Response.json({ stats, quotes })
     }
     const dryRun = url.searchParams.get('dry') === '1'
     const { snapshot: _, ...report } = await runCycle(env, dryRun)
@@ -807,6 +868,31 @@ async function follow(
 function labelFor(alert: Alert): string {
   const name = typeof alert.name === 'string' ? alert.name.trim().slice(0, 40) : ''
   return /[\u0590-\u05ff]/.test(name) ? name : alert.symbol
+}
+
+/** Live quotes reused across requests in one isolate for this long. */
+const LIVE_MEMO_MS = 15_000
+const liveMemo = new Map<string, { at: number; quote: Quote }>()
+
+async function liveQuotes(symbols: string[]): Promise<Record<string, Quote>> {
+  const now = Date.now()
+  const out: Record<string, Quote> = {}
+  const stale: string[] = []
+  for (const symbol of symbols) {
+    const memo = liveMemo.get(symbol)
+    if (memo && now - memo.at < LIVE_MEMO_MS) out[symbol] = memo.quote
+    else stale.push(symbol)
+  }
+  if (stale.length > 0) {
+    const { quotes } = await fetchQuotes(stale)
+    for (const [symbol, quote] of Object.entries(quotes)) {
+      liveMemo.set(symbol, { at: now, quote })
+      out[symbol] = quote
+    }
+    // Bounded: an isolate serving many devices must not grow without end.
+    if (liveMemo.size > 2_000) liveMemo.clear()
+  }
+  return out
 }
 
 function ageMinutes(iso: string): number {
