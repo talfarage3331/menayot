@@ -357,6 +357,13 @@ That is at most **600 runs a weekday, 216 a weekend day**, at one list and one
 write each. Monday's Asia opens Sunday 23:00 UTC, inside the overnight shift.
 Simulated over a week: every hour of every day covered.
 
+**Observed live the first night** (Dec 7–8, from Cloudflare's per-minute
+counts): a working run every 4 minutes from 23:00 UTC, one list and one write
+each, 0 errors, and the in-between wake-ups returning with no KV cost at all.
+The Nikkei, KOSPI and ASX moved from Tokyo's open; Hong Kong and Shanghai
+from theirs at 01:30. Asian quotes run about 18–20 minutes behind on the
+free feed, like Tel Aviv.
+
 **Why one schedule:** the free plan allows **five cron triggers per account**,
 and another Worker on this account (`polio-drift-worker` — not ours; do not
 touch it) holds two. A deploy asking for four of our own failed with error
